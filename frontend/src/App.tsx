@@ -1,54 +1,82 @@
 import { useState, useCallback } from 'react';
 import { Menu, GameOptions } from './components/Menu';
 import { Board } from './components/Board';
-import { GameInfo } from './components/GameInfo';
+import { GameInfo, AIThinkingIndicator } from './components/GameInfo';
 import { MoveHistory } from './components/MoveHistory';
-import { useGameState } from './hooks';
-import { Position, GameMode, PieceType } from './types/chess';
+import { useGameState, useAIGame } from './hooks';
+import { Position, GameMode, PieceType, AIDifficulty } from './types/chess';
 import './App.css';
 
 function App() {
-  const {
-    gameState,
-    validMoves,
-    lastMove,
-    kingInCheck,
-    makeMove,
-    startNewGame,
-    undoMove,
-  } = useGameState();
+  // Local game state (for multiplayer/offline)
+  const localGame = useGameState();
+
+  // AI game state (with backend integration)
+  const aiGame = useAIGame();
 
   const [showMenu, setShowMenu] = useState(true);
   const [gameOptions, setGameOptions] = useState<GameOptions>({});
+  const [gameMode, setGameMode] = useState<GameMode | null>(null);
 
-  const handleMove = useCallback((from: Position, to: Position, promotion?: PieceType) => {
-    makeMove(from, to, promotion);
-  }, [makeMove]);
+  // Determine which game state to use
+  const isAIGame = gameMode === 'ai';
+  const isOnlineGame = isAIGame && aiGame.gameState.isInitialized;
 
-  const handleStartGame = useCallback((mode: GameMode, options?: GameOptions) => {
-    startNewGame(mode, options?.difficulty);
+  // Get current game state
+  const gameState = isOnlineGame ? aiGame.gameState : localGame.gameState;
+  const validMoves = isOnlineGame ? aiGame.validMoves : localGame.validMoves;
+  const lastMove = isOnlineGame ? aiGame.lastMove : localGame.lastMove;
+  const kingInCheck = isOnlineGame ? aiGame.kingInCheck : localGame.kingInCheck;
+
+  const handleMove = useCallback(async (from: Position, to: Position, promotion?: PieceType) => {
+    if (isOnlineGame) {
+      await aiGame.makeMove(from, to, promotion);
+    } else {
+      localGame.makeMove(from, to, promotion);
+    }
+  }, [isOnlineGame, aiGame, localGame]);
+
+  const handleStartGame = useCallback(async (mode: GameMode, options?: GameOptions) => {
+    setGameMode(mode);
     setGameOptions(options || {});
+
+    if (mode === 'ai') {
+      // Start AI game with backend
+      await aiGame.startNewGame((options?.difficulty || 2) as AIDifficulty);
+    } else {
+      // Start local multiplayer game
+      localGame.startNewGame(mode);
+    }
+
     setShowMenu(false);
-  }, [startNewGame]);
+  }, [aiGame, localGame]);
 
   const handleBackToMenu = useCallback(() => {
     setShowMenu(true);
+    setGameMode(null);
     setGameOptions({});
   }, []);
 
-  const handleUndoMove = useCallback(() => {
-    undoMove();
-  }, [undoMove]);
+  const handleUndoMove = useCallback(async () => {
+    if (isOnlineGame) {
+      await aiGame.undoMove();
+    } else {
+      localGame.undoMove();
+    }
+  }, [isOnlineGame, aiGame, localGame]);
 
   if (showMenu) {
     return <Menu onStartGame={handleStartGame} />;
   }
 
-  const isAIGame = gameState.gameMode === 'ai';
   const canUndo = isAIGame && gameState.moveHistory.length > 0;
+  const isDisabled = gameState.isCheckmate || gameState.isStalemate || (isOnlineGame && aiGame.gameState.isAIThinking);
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
+      {/* AI Thinking Indicator */}
+      <AIThinkingIndicator isVisible={isOnlineGame && aiGame.gameState.isAIThinking} />
+
       <header className="p-4 bg-gray-800 shadow-lg">
         <div className="container mx-auto flex items-center justify-between">
           <button
@@ -62,9 +90,16 @@ function App() {
           </button>
           <h1 className="text-2xl font-bold">Chess Game</h1>
           <div className="text-sm text-gray-400 capitalize">
-            {isAIGame ? `vs AI (Level ${gameState.aiDifficulty})` : (
+            {isAIGame ? (
               <span>
-                {gameOptions.hostIP ? 'Hosting' : 'Connected'}
+                vs AI (Level {gameOptions.difficulty || 2})
+                {isOnlineGame && aiGame.gameState.isAIThinking && (
+                  <span className="ml-2 text-blue-400 animate-pulse">Thinking...</span>
+                )}
+              </span>
+            ) : (
+              <span>
+                {gameOptions.hostIP ? 'Hosting' : 'Multiplayer'}
                 {gameOptions.hostIP && <span className="ml-1">({gameOptions.hostIP})</span>}
                 {gameOptions.connectIP && <span className="ml-1">({gameOptions.connectIP})</span>}
               </span>
@@ -84,7 +119,7 @@ function App() {
               lastMove={lastMove}
               kingInCheck={kingInCheck}
               onMove={handleMove}
-              disabled={gameState.isCheckmate || gameState.isStalemate}
+              disabled={isDisabled}
             />
           </div>
 
@@ -97,7 +132,6 @@ function App() {
               isCheckmate={gameState.isCheckmate}
               isStalemate={gameState.isStalemate}
               capturedPieces={gameState.capturedPieces}
-              winner={gameState.winner}
               onUndo={handleUndoMove}
               canUndo={canUndo}
             />

@@ -23,6 +23,24 @@ Each session should add an entry at the TOP of this file.
 
 ## [2026-02-12] Session Summary
 - **Agent**: Coding
+- **Focus**: F012 - AI opponent integration
+- **Completed**:
+  - F012: AI opponent integration
+- **Details**:
+  - Created api.ts: API service with createGame, makeMove, undoMove, getGame functions
+  - Created useAIGame.ts: Hook for managing AI game state with backend integration
+  - Created AIThinkingIndicator.tsx: Component with spinning animation overlay
+  - Updated App.tsx: Dual game state management (local + AI backend)
+  - Features: Player moves sent to backend, AI moves received and displayed
+  - AI thinking indicator shows during AI move calculation
+  - Last move highlighting includes AI moves
+  - Backend API endpoints: POST /api/games, POST /api/games/{id}/move, POST /api/games/{id}/undo
+  - Both frontend and backend compile successfully
+- **Blockers**: None
+- **Next Steps**: F010 - Real-time multiplayer (WebSocket) or F009/F011
+
+## [2026-02-12] Session Summary
+- **Agent**: Coding
 - **Focus**: F008 - Game mode selection interface
 - **Completed**:
   - F008: Game mode selection interface
