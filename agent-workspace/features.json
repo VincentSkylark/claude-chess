@@ -114,8 +114,8 @@
         "Support drag-and-drop and click-to-move"
       ],
       "priority": "high",
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Implemented complete chess board UI: Board.tsx renders 8x8 grid with Square.tsx components. ChessPiece.tsx renders Unicode chess symbols with proper colors. Selected squares highlighted yellow (bg-yellow-400), valid moves shown with green circle indicators or green border for captures. Piece animations via CSS transitions (transition-transform duration-150). Both drag-and-drop and click-to-move supported via onDragStart/onDragOver/onDrop and onClick handlers. useGameState hook provides legal move calculation with check/checkmate/stalemate detection. Frontend builds successfully."
     },
     {
       "id": "F008",
