@@ -128,17 +128,19 @@ func (e *Engine) GetGameState(gameID string) *GameState {
 
 // MakeMoveResult is the result of making a move
 type MakeMoveResult struct {
-	Board         [][]Piece `json:"board"`
-	Turn          string    `json:"turn"`
-	MoveHistory   []Move    `json:"moveHistory"`
-	IsCheck       bool      `json:"isCheck"`
-	IsCheckmate   bool      `json:"isCheckmate"`
-	IsStalemate   bool      `json:"isStalemate"`
-	IsDraw        bool      `json:"isDraw"`
-	Winner        string    `json:"winner,omitempty"`
-	AIMove        *Move     `json:"aiMove,omitempty"`
-	FENBeforeMove string    `json:"fenBeforeMove"`
-	FENAfterMove  string    `json:"fenAfterMove"`
+	Board              [][]Piece `json:"board"`
+	Turn               string    `json:"turn"`
+	MoveHistory        []Move    `json:"moveHistory"`
+	IsCheck            bool      `json:"isCheck"`
+	IsCheckmate        bool      `json:"isCheckmate"`
+	IsStalemate        bool      `json:"isStalemate"`
+	IsDraw             bool      `json:"isDraw"`
+	Winner             string    `json:"winner,omitempty"`
+	AIMove             *Move     `json:"aiMove,omitempty"`
+	PlayerMove         *Move     `json:"playerMove,omitempty"`
+	FENBeforeMove      string    `json:"fenBeforeMove"`
+	FENAfterPlayerMove string    `json:"fenAfterPlayerMove"`
+	FENAfterMove       string    `json:"fenAfterMove"`
 }
 
 // GetFEN returns the FEN string for a game state
@@ -164,20 +166,28 @@ func (e *Engine) MakeMove(gameID, from, to, promotion string) (*MakeMoveResult, 
 		return nil, err
 	}
 
-	// Capture FEN after move
-	fenAfter := stateToFEN(game)
+	// Capture FEN after player move
+	fenAfterPlayerMove := stateToFEN(game)
+
+	// Get the player's move from history
+	var playerMove *Move
+	if len(game.MoveHistory) > 0 {
+		playerMove = &game.MoveHistory[len(game.MoveHistory)-1]
+	}
 
 	result := &MakeMoveResult{
-		Board:         game.Board,
-		Turn:          game.Turn,
-		MoveHistory:   game.MoveHistory,
-		IsCheck:       game.IsCheck,
-		IsCheckmate:   game.IsCheckmate,
-		IsStalemate:   game.IsStalemate,
-		IsDraw:        game.IsDraw,
-		Winner:        game.Winner,
-		FENBeforeMove: fenBefore,
-		FENAfterMove:  fenAfter,
+		Board:              game.Board,
+		Turn:               game.Turn,
+		MoveHistory:        game.MoveHistory,
+		IsCheck:            game.IsCheck,
+		IsCheckmate:        game.IsCheckmate,
+		IsStalemate:        game.IsStalemate,
+		IsDraw:             game.IsDraw,
+		Winner:             game.Winner,
+		PlayerMove:         playerMove,
+		FENBeforeMove:      fenBefore,
+		FENAfterPlayerMove: fenAfterPlayerMove,
+		FENAfterMove:       fenAfterPlayerMove, // Initially same as player move
 	}
 
 	// If AI mode, make AI move
@@ -191,6 +201,8 @@ func (e *Engine) MakeMove(gameID, from, to, promotion string) (*MakeMoveResult, 
 			result.IsStalemate = game.IsStalemate
 			result.IsDraw = game.IsDraw
 			result.Winner = game.Winner
+			// Update MoveHistory to include AI move
+			result.MoveHistory = game.MoveHistory
 			// Update FEN after AI move
 			result.FENAfterMove = stateToFEN(game)
 		}
@@ -201,12 +213,21 @@ func (e *Engine) MakeMove(gameID, from, to, promotion string) (*MakeMoveResult, 
 
 // UndoResult is the result of undoing a move
 type UndoResult struct {
-	Board       [][]Piece `json:"board"`
-	Turn        string    `json:"turn"`
-	MoveHistory []Move    `json:"moveHistory"`
+	Board         [][]Piece `json:"board"`
+	Turn          string    `json:"turn"`
+	MoveHistory   []Move    `json:"moveHistory"`
+	Captured      Captured  `json:"captured"`
+	IsCheck       bool      `json:"isCheck"`
+	IsCheckmate   bool      `json:"isCheckmate"`
+	IsStalemate   bool      `json:"isStalemate"`
+	IsDraw        bool      `json:"isDraw"`
+	MovesUndone   int       `json:"movesUndone"`
+	CurrentFEN    string    `json:"currentFen"`
 }
 
 // UndoMove undoes the last move(s)
+// In AI mode: undoes both player move AND AI response (2 moves)
+// Returns error if no moves to undo
 func (e *Engine) UndoMove(gameID string) (*UndoResult, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -220,22 +241,178 @@ func (e *Engine) UndoMove(gameID string) (*UndoResult, error) {
 		return nil, fmt.Errorf("undo only available in AI mode")
 	}
 
-	// Undo both player move and AI move
-	if len(game.MoveHistory) >= 2 {
-		game.MoveHistory = game.MoveHistory[:len(game.MoveHistory)-2]
-		// Rebuild board from remaining moves
-		game.Board = createInitialBoard()
-		game.Turn = "white"
-		for _, move := range game.MoveHistory {
-			e.applyMove(game, move.From, move.To, "")
+	if len(game.MoveHistory) == 0 {
+		return nil, fmt.Errorf("no moves to undo")
+	}
+
+	// Determine how many moves to undo
+	// In AI mode, we always undo 2 moves (player + AI) if available
+	// If only 1 move exists (player moved but AI hasn't responded yet), undo 1
+	movesToUndo := 2
+	if len(game.MoveHistory) < 2 {
+		movesToUndo = 1
+	}
+
+	// Remove the moves from history
+	newHistoryLen := len(game.MoveHistory) - movesToUndo
+	game.MoveHistory = game.MoveHistory[:newHistoryLen]
+
+	// Completely rebuild game state from scratch
+	e.rebuildGameState(game)
+
+	// Generate current FEN
+	currentFEN := stateToFEN(game)
+
+	return &UndoResult{
+		Board:         game.Board,
+		Turn:          game.Turn,
+		MoveHistory:   game.MoveHistory,
+		Captured:      game.Captured,
+		IsCheck:       game.IsCheck,
+		IsCheckmate:   game.IsCheckmate,
+		IsStalemate:   game.IsStalemate,
+		IsDraw:        game.IsDraw,
+		MovesUndone:   movesToUndo,
+		CurrentFEN:    currentFEN,
+	}, nil
+}
+
+// rebuildGameState completely rebuilds the game state from move history
+// This ensures castling rights, en passant, captured pieces, etc. are all correct
+func (e *Engine) rebuildGameState(game *GameState) {
+	// Reset to initial state
+	game.Board = createInitialBoard()
+	game.Turn = "white"
+	game.Captured = Captured{White: []Piece{}, Black: []Piece{}}
+	game.CastlingRights = CastlingRights{
+		WhiteKingside:  true,
+		WhiteQueenside: true,
+		BlackKingside:  true,
+		BlackQueenside: true,
+	}
+	game.EnPassantSquare = ""
+	game.HalfmoveClock = 0
+	game.IsCheck = false
+	game.IsCheckmate = false
+	game.IsStalemate = false
+	game.IsDraw = false
+	game.Winner = ""
+
+	// Replay all moves to rebuild state
+	for _, move := range game.MoveHistory {
+		e.applyMoveWithStateTracking(game, move.From, move.To, "")
+	}
+
+	// Update game state (check, checkmate, etc.)
+	e.updateGameState(game)
+}
+
+// applyMoveWithStateTracking applies a move and updates all game state
+// This is used when replaying moves to rebuild game state
+func (e *Engine) applyMoveWithStateTracking(game *GameState, from, to, promotion string) {
+	// Convert algebraic to indices
+	fromCol := int(from[0] - 'a')
+	fromRow := int(from[1] - '1')
+	toCol := int(to[0] - 'a')
+	toRow := int(to[1] - '1')
+
+	piece := game.Board[fromRow][fromCol]
+
+	// Track captured pieces
+	if game.Board[toRow][toCol].Type != "" {
+		capturedPiece := game.Board[toRow][toCol]
+		if game.Turn == "white" {
+			game.Captured.White = append(game.Captured.White, capturedPiece)
+		} else {
+			game.Captured.Black = append(game.Captured.Black, capturedPiece)
 		}
 	}
 
-	return &UndoResult{
-		Board:       game.Board,
-		Turn:        game.Turn,
-		MoveHistory: game.MoveHistory,
-	}, nil
+	// Handle castling
+	if piece.Type == "king" {
+		// Update castling rights
+		if piece.Color == "white" {
+			game.CastlingRights.WhiteKingside = false
+			game.CastlingRights.WhiteQueenside = false
+		} else {
+			game.CastlingRights.BlackKingside = false
+			game.CastlingRights.BlackQueenside = false
+		}
+
+		// Move rook for castling
+		if abs(toCol-fromCol) == 2 {
+			if toCol > fromCol {
+				// Kingside castling
+				game.Board[toRow][toCol-1] = game.Board[toRow][7]
+				game.Board[toRow][7] = Piece{}
+			} else {
+				// Queenside castling
+				game.Board[toRow][toCol+1] = game.Board[toRow][0]
+				game.Board[toRow][0] = Piece{}
+			}
+		}
+	}
+
+	// Update castling rights for rook moves
+	if piece.Type == "rook" {
+		if piece.Color == "white" {
+			if from == "h1" {
+				game.CastlingRights.WhiteKingside = false
+			} else if from == "a1" {
+				game.CastlingRights.WhiteQueenside = false
+			}
+		} else {
+			if from == "h8" {
+				game.CastlingRights.BlackKingside = false
+			} else if from == "a8" {
+				game.CastlingRights.BlackQueenside = false
+			}
+		}
+	}
+
+	// Handle en passant capture
+	if piece.Type == "pawn" && game.EnPassantSquare == to {
+		// Remove the captured pawn
+		capturedPawnRow := fromRow
+		capturedPawn := game.Board[capturedPawnRow][toCol]
+		if game.Turn == "white" {
+			game.Captured.White = append(game.Captured.White, capturedPawn)
+		} else {
+			game.Captured.Black = append(game.Captured.Black, capturedPawn)
+		}
+		game.Board[capturedPawnRow][toCol] = Piece{}
+	}
+
+	// Update en passant square
+	game.EnPassantSquare = ""
+	if piece.Type == "pawn" && abs(toRow-fromRow) == 2 {
+		// Set en passant square
+		epRow := (fromRow + toRow) / 2
+		game.EnPassantSquare = string('a'+toCol) + string('1'+epRow)
+	}
+
+	// Update halfmove clock
+	if piece.Type == "pawn" || game.Board[toRow][toCol].Type != "" {
+		game.HalfmoveClock = 0
+	} else {
+		game.HalfmoveClock++
+	}
+
+	// Apply the move
+	game.Board[toRow][toCol] = piece
+	game.Board[fromRow][fromCol] = Piece{}
+
+	// Handle pawn promotion
+	if promotion != "" && piece.Type == "pawn" {
+		game.Board[toRow][toCol].Type = promotion
+	}
+
+	// Switch turn
+	if game.Turn == "white" {
+		game.Turn = "black"
+	} else {
+		game.Turn = "white"
+	}
 }
 
 func (e *Engine) validateAndApplyMove(game *GameState, from, to, promotion string) error {

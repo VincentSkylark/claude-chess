@@ -139,24 +139,36 @@ func (m *Manager) MakeMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Save move to database
-	state := m.engine.GetGameState(gameID)
-	if state != nil && len(state.MoveHistory) > 0 {
-		lastMove := state.MoveHistory[len(state.MoveHistory)-1]
-		moveNumber := len(state.MoveHistory)
-
-		// Use FEN from the move result for accurate tracking
-		fenBefore := result.FENBeforeMove
-		fenAfter := result.FENAfterMove
-
-		err := storage.SaveMove(m.db, gameID, moveNumber, lastMove.Notation, lastMove.From, lastMove.To, fenBefore, fenAfter)
-		if err != nil {
-			log.Printf("Error saving move to database: %v", err)
+	// Save player's move to database
+	if result.PlayerMove != nil {
+		// Move numbers are 1-indexed
+		moveNumber := len(result.MoveHistory)
+		if result.AIMove != nil {
+			// If AI also moved, player move is the second-to-last
+			moveNumber = len(result.MoveHistory) - 1
 		}
-
-		// Update current FEN in games table
-		storage.UpdateCurrentFEN(m.db, gameID, fenAfter)
+		err := storage.SaveMove(m.db, gameID, moveNumber, result.PlayerMove.Notation,
+			result.PlayerMove.From, result.PlayerMove.To,
+			result.FENBeforeMove, result.FENAfterPlayerMove)
+		if err != nil {
+			log.Printf("Error saving player move to database: %v", err)
+		}
 	}
+
+	// Save AI's move to database (if AI moved)
+	if result.AIMove != nil {
+		// Move numbers are 1-indexed, AI move is always the last one
+		moveNumber := len(result.MoveHistory)
+		err := storage.SaveMove(m.db, gameID, moveNumber, result.AIMove.Notation,
+			result.AIMove.From, result.AIMove.To,
+			result.FENAfterPlayerMove, result.FENAfterMove)
+		if err != nil {
+			log.Printf("Error saving AI move to database: %v", err)
+		}
+	}
+
+	// Update current FEN in games table
+	storage.UpdateCurrentFEN(m.db, gameID, result.FENAfterMove)
 
 	// Check for game end conditions
 	if result.IsCheckmate {
@@ -171,7 +183,8 @@ func (m *Manager) MakeMove(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(result)
 }
 
-// UndoMove undoes the last move
+// UndoMove undoes the last move(s)
+// In AI mode, undoes both player and AI moves
 func (m *Manager) UndoMove(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	gameID := vars["id"]
@@ -186,11 +199,25 @@ func (m *Manager) UndoMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Update FEN after undo
+	// Delete undone moves from database
+	// Move numbers are 1-indexed, so after undoing, we keep moves 1 to newHistoryLen
+	newHistoryLen := len(result.MoveHistory)
+	err = storage.DeleteMovesFromMoveNumber(m.db, gameID, newHistoryLen+1)
+	if err != nil {
+		log.Printf("Error deleting moves from database: %v", err)
+	}
+
+	// Update current FEN in database
+	if result.CurrentFEN != "" {
+		storage.UpdateCurrentFEN(m.db, gameID, result.CurrentFEN)
+	}
+
+	// Reset game status if it was checkmate/stalemate/draw (undo allows continuing)
 	state := m.engine.GetGameState(gameID)
-	if state != nil {
-		fenAfter := BoardToFEN(state)
-		storage.UpdateCurrentFEN(m.db, gameID, fenAfter)
+	if state != nil && (state.IsCheckmate || state.IsStalemate || state.IsDraw) {
+		// Game status in engine should be updated by rebuildGameState
+		// But double-check database is synced
+		storage.UpdateGameStatus(m.db, gameID, "ongoing", false)
 	}
 
 	w.Header().Set("Content-Type", "application/json")

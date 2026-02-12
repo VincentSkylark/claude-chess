@@ -23,6 +23,22 @@ Each session should add an entry at the TOP of this file.
 
 ## [2026-02-12] Session Summary
 - **Agent**: Coding
+- **Focus**: F006 - Move recording and undo functionality for AI games
+- **Completed**:
+  - F006: Move recording and undo functionality
+- **Details**:
+  - Fixed MakeMoveResult to include PlayerMove, FENAfterPlayerMove for proper move tracking
+  - Updated MakeMove to save both player and AI moves with correct FEN tracking
+  - Implemented DeleteMovesFromMoveNumber in storage for database sync on undo
+  - Enhanced UndoMove in engine to fully rebuild game state (board, castling, en passant, captured pieces)
+  - Fixed move number indexing (1-indexed as per spec)
+  - Added proper error handling (no moves to undo, multiplayer restriction)
+  - All moves stored in database with FEN before/after for state reconstruction
+- **Blockers**: None
+- **Next Steps**: F007 - Chess board UI component with React
+
+## [2026-02-12] Session Summary
+- **Agent**: Coding
 - **Focus**: F005 - Game session and state management
 - **Completed**:
   - F005: Game session and state management

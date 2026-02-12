@@ -233,3 +233,13 @@ func GetPlayers(db *sql.DB, gameID string) ([]map[string]interface{}, error) {
 
 	return players, nil
 }
+
+// DeleteMovesFromMoveNumber deletes all moves from a specific move number onwards
+// This is used for undo functionality to remove undone moves from the database
+func DeleteMovesFromMoveNumber(db *sql.DB, gameID string, fromMoveNumber int) error {
+	_, err := db.Exec(`
+		DELETE FROM moves
+		WHERE game_id = ? AND move_number >= ?
+	`, gameID, fromMoveNumber)
+	return err
+}

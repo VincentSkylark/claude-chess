@@ -99,8 +99,8 @@
         "Update board state after undo"
       ],
       "priority": "high",
-      "passes": false,
-      "notes": "Undo only available in AI mode to prevent abuse in multiplayer"
+      "passes": true,
+      "notes": "Implemented complete move recording with FEN before/after tracking for both player and AI moves. Undo functionality undoes 2 moves (player + AI) in AI mode. Game state (board, turn, captured pieces, castling rights, en passant) is fully rebuilt after undo. Database synced on undo via DeleteMovesFromMoveNumber. Error handling for edge cases (no moves to undo, multiplayer mode restriction). Tested: move recording, undo, multiple undos, database synchronization."
     },
     {
       "id": "F007",
