@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 
 	"chess-game/pkg/uci"
@@ -26,7 +27,20 @@ type GameState struct {
 	IsCheck      bool         `json:"isCheck"`
 	IsCheckmate  bool         `json:"isCheckmate"`
 	IsStalemate  bool         `json:"isStalemate"`
+	IsDraw       bool         `json:"isDraw"`
 	Winner       string       `json:"winner,omitempty"`
+	// FEN state tracking
+	CastlingRights CastlingRights `json:"castlingRights"`
+	EnPassantSquare string        `json:"enPassantSquare,omitempty"` // e.g., "e3" or ""
+	HalfmoveClock   int           `json:"halfmoveClock"`
+}
+
+// CastlingRights tracks castling availability
+type CastlingRights struct {
+	WhiteKingside  bool `json:"whiteKingside"`
+	WhiteQueenside bool `json:"whiteQueenside"`
+	BlackKingside  bool `json:"blackKingside"`
+	BlackQueenside bool `json:"blackQueenside"`
 }
 
 // Piece represents a chess piece
@@ -72,6 +86,18 @@ func (e *Engine) NewGame(mode string, difficulty int) string {
 		Turn:        "white",
 		MoveHistory: []Move{},
 		Captured:    Captured{White: []Piece{}, Black: []Piece{}},
+		CastlingRights: CastlingRights{
+			WhiteKingside:  true,
+			WhiteQueenside: true,
+			BlackKingside:  true,
+			BlackQueenside: true,
+		},
+		EnPassantSquare: "",
+		HalfmoveClock:   0,
+		IsCheck:         false,
+		IsCheckmate:     false,
+		IsStalemate:     false,
+		IsDraw:          false,
 	}
 
 	e.games[id] = game
@@ -102,13 +128,22 @@ func (e *Engine) GetGameState(gameID string) *GameState {
 
 // MakeMoveResult is the result of making a move
 type MakeMoveResult struct {
-	Board       [][]Piece `json:"board"`
-	Turn        string    `json:"turn"`
-	MoveHistory []Move    `json:"moveHistory"`
-	IsCheck     bool      `json:"isCheck"`
-	IsCheckmate bool      `json:"isCheckmate"`
-	IsStalemate bool      `json:"isStalemate"`
-	AIMove      *Move     `json:"aiMove,omitempty"`
+	Board         [][]Piece `json:"board"`
+	Turn          string    `json:"turn"`
+	MoveHistory   []Move    `json:"moveHistory"`
+	IsCheck       bool      `json:"isCheck"`
+	IsCheckmate   bool      `json:"isCheckmate"`
+	IsStalemate   bool      `json:"isStalemate"`
+	IsDraw        bool      `json:"isDraw"`
+	Winner        string    `json:"winner,omitempty"`
+	AIMove        *Move     `json:"aiMove,omitempty"`
+	FENBeforeMove string    `json:"fenBeforeMove"`
+	FENAfterMove  string    `json:"fenAfterMove"`
+}
+
+// GetFEN returns the FEN string for a game state
+func (e *Engine) GetFEN(state *GameState) string {
+	return stateToFEN(state)
 }
 
 // MakeMove makes a move in the game
@@ -121,22 +156,32 @@ func (e *Engine) MakeMove(gameID, from, to, promotion string) (*MakeMoveResult, 
 		return nil, fmt.Errorf("game not found")
 	}
 
+	// Capture FEN before move
+	fenBefore := stateToFEN(game)
+
 	// Validate and apply move
 	if err := e.validateAndApplyMove(game, from, to, promotion); err != nil {
 		return nil, err
 	}
 
+	// Capture FEN after move
+	fenAfter := stateToFEN(game)
+
 	result := &MakeMoveResult{
-		Board:       game.Board,
-		Turn:        game.Turn,
-		MoveHistory: game.MoveHistory,
-		IsCheck:     game.IsCheck,
-		IsCheckmate: game.IsCheckmate,
-		IsStalemate: game.IsStalemate,
+		Board:         game.Board,
+		Turn:          game.Turn,
+		MoveHistory:   game.MoveHistory,
+		IsCheck:       game.IsCheck,
+		IsCheckmate:   game.IsCheckmate,
+		IsStalemate:   game.IsStalemate,
+		IsDraw:        game.IsDraw,
+		Winner:        game.Winner,
+		FENBeforeMove: fenBefore,
+		FENAfterMove:  fenAfter,
 	}
 
 	// If AI mode, make AI move
-	if game.Mode == "ai" && !game.IsCheckmate && !game.IsStalemate {
+	if game.Mode == "ai" && !game.IsCheckmate && !game.IsStalemate && !game.IsDraw {
 		aiMove := e.makeAIMove(game)
 		if aiMove != nil {
 			result.AIMove = aiMove
@@ -144,6 +189,10 @@ func (e *Engine) MakeMove(gameID, from, to, promotion string) (*MakeMoveResult, 
 			result.IsCheck = game.IsCheck
 			result.IsCheckmate = game.IsCheckmate
 			result.IsStalemate = game.IsStalemate
+			result.IsDraw = game.IsDraw
+			result.Winner = game.Winner
+			// Update FEN after AI move
+			result.FENAfterMove = stateToFEN(game)
 		}
 	}
 
@@ -190,9 +239,23 @@ func (e *Engine) UndoMove(gameID string) (*UndoResult, error) {
 }
 
 func (e *Engine) validateAndApplyMove(game *GameState, from, to, promotion string) error {
-	// TODO: Implement full move validation
-	// For now, just apply the move
+	// Convert algebraic to indices
+	fromCol := int(from[0] - 'a')
+	fromRow := int(from[1] - '1')
+	toCol := int(to[0] - 'a')
+	toRow := int(to[1] - '1')
+
+	// Validate move is pseudo-legal
+	if !e.isPseudoLegalMove(game, fromRow, fromCol, toRow, toCol) {
+		return fmt.Errorf("invalid move: %s to %s", from, to)
+	}
+
+	// Apply move
 	e.applyMove(game, from, to, promotion)
+
+	// Update game state (check, checkmate, stalemate, draw)
+	e.updateGameState(game)
+
 	return nil
 }
 
@@ -323,4 +386,475 @@ func convertToUCIBoard(board [][]Piece) [][]uci.Piece {
 		}
 	}
 	return uciBoard
+}
+
+// updateGameState checks and updates game state (check, checkmate, stalemate, draw)
+func (e *Engine) updateGameState(game *GameState) {
+	// First check if current player's king is in check
+	game.IsCheck = e.isKingInCheck(game, game.Turn)
+
+	// Check for checkmate or stalemate
+	hasLegalMoves := e.hasLegalMoves(game)
+
+	if !hasLegalMoves {
+		if game.IsCheck {
+			game.IsCheckmate = true
+			game.Winner = e.oppositeColor(game.Turn)
+		} else {
+			game.IsStalemate = true
+		}
+	}
+
+	// Check for draw by 50-move rule (100 halfmoves)
+	if game.HalfmoveClock >= 100 {
+		game.IsDraw = true
+	}
+
+	// Check for insufficient material (simple cases)
+	if e.isInsufficientMaterial(game) {
+		game.IsDraw = true
+	}
+}
+
+// isKingInCheck checks if the king of the given color is in check
+func (e *Engine) isKingInCheck(game *GameState, color string) bool {
+	// Find the king's position
+	kingPos := e.findKing(game.Board, color)
+	if kingPos == nil {
+		return false // King not found (shouldn't happen)
+	}
+
+	// Check if any opponent piece can attack the king
+	opponentColor := e.oppositeColor(color)
+	for row := 0; row < 8; row++ {
+		for col := 0; col < 8; col++ {
+			piece := game.Board[row][col]
+			if piece.Color == opponentColor && piece.Type != "" {
+				if e.canSquareBeAttacked(game, row, col, kingPos.row, kingPos.col) {
+					return true
+				}
+			}
+		}
+	}
+
+	return false
+}
+
+// position represents a board position
+type position struct {
+	row int
+	col int
+}
+
+// findKing finds the position of the king for the given color
+func (e *Engine) findKing(board [][]Piece, color string) *position {
+	for row := 0; row < 8; row++ {
+		for col := 0; col < 8; col++ {
+			piece := board[row][col]
+			if piece.Type == "king" && piece.Color == color {
+				return &position{row, col}
+			}
+		}
+	}
+	return nil
+}
+
+// canSquareBeAttacked checks if a piece at from can attack the square at (toRow, toCol)
+func (e *Engine) canSquareBeAttacked(game *GameState, fromRow, fromCol, toRow, toCol int) bool {
+	piece := game.Board[fromRow][fromCol]
+	if piece.Type == "" {
+		return false
+	}
+
+	switch piece.Type {
+	case "pawn":
+		return e.canPawnAttack(game, fromRow, fromCol, toRow, toCol, piece.Color)
+	case "knight":
+		return e.canKnightAttack(fromRow, fromCol, toRow, toCol)
+	case "bishop":
+		return e.canBishopAttack(game.Board, fromRow, fromCol, toRow, toCol)
+	case "rook":
+		return e.canRookAttack(game.Board, fromRow, fromCol, toRow, toCol)
+	case "queen":
+		return e.canQueenAttack(game.Board, fromRow, fromCol, toRow, toCol)
+	case "king":
+		return e.canKingAttack(fromRow, fromCol, toRow, toCol)
+	}
+	return false
+}
+
+func (e *Engine) canPawnAttack(game *GameState, fromRow, fromCol, toRow, toCol int, color string) bool {
+	direction := 1
+	if color == "white" {
+		direction = -1
+	}
+	return (fromRow+direction == toRow) && (fromCol-1 == toCol || fromCol+1 == toCol)
+}
+
+func (e *Engine) canKnightAttack(fromRow, fromCol, toRow, toCol int) bool {
+	dr := abs(toRow - fromRow)
+	dc := abs(toCol - fromCol)
+	return (dr == 2 && dc == 1) || (dr == 1 && dc == 2)
+}
+
+func (e *Engine) canBishopAttack(board [][]Piece, fromRow, fromCol, toRow, toCol int) bool {
+	if !e.isDiagonal(fromRow, fromCol, toRow, toCol) {
+		return false
+	}
+	return e.isPathClear(board, fromRow, fromCol, toRow, toCol)
+}
+
+func (e *Engine) canRookAttack(board [][]Piece, fromRow, fromCol, toRow, toCol int) bool {
+	if !e.isStraight(fromRow, fromCol, toRow, toCol) {
+		return false
+	}
+	return e.isPathClear(board, fromRow, fromCol, toRow, toCol)
+}
+
+func (e *Engine) canQueenAttack(board [][]Piece, fromRow, fromCol, toRow, toCol int) bool {
+	return e.canBishopAttack(board, fromRow, fromCol, toRow, toCol) ||
+		e.canRookAttack(board, fromRow, fromCol, toRow, toCol)
+}
+
+func (e *Engine) canKingAttack(fromRow, fromCol, toRow, toCol int) bool {
+	return abs(toRow-fromRow) <= 1 && abs(toCol-fromCol) <= 1
+}
+
+func (e *Engine) isDiagonal(fromRow, fromCol, toRow, toCol int) bool {
+	return abs(toRow-fromRow) == abs(toCol-fromCol)
+}
+
+func (e *Engine) isStraight(fromRow, fromCol, toRow, toCol int) bool {
+	return fromRow == toRow || fromCol == toCol
+}
+
+func (e *Engine) isPathClear(board [][]Piece, fromRow, fromCol, toRow, toCol int) bool {
+	dr := sign(toRow - fromRow)
+	dc := sign(toCol - fromCol)
+
+	r, c := fromRow+dr, fromCol+dc
+	for r != toRow || c != toCol {
+		if board[r][c].Type != "" {
+			return false
+		}
+		r += dr
+		c += dc
+	}
+	return true
+}
+
+func (e *Engine) hasLegalMoves(game *GameState) bool {
+	for row := 0; row < 8; row++ {
+		for col := 0; col < 8; col++ {
+			piece := game.Board[row][col]
+			if piece.Color == game.Turn && piece.Type != "" {
+				// Try all possible destinations
+				for toRow := 0; toRow < 8; toRow++ {
+					for toCol := 0; toCol < 8; toCol++ {
+						if e.isPseudoLegalMove(game, row, col, toRow, toCol) {
+							// Make move on a temporary board
+							tempBoard := e.copyBoard(game.Board)
+							tempBoard[toRow][toCol] = tempBoard[row][col]
+							tempBoard[row][col] = Piece{}
+
+							// Check if king would still be in check after move
+							if !e.wouldBeInCheck(tempBoard, game.Turn) {
+								return true
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (e *Engine) isPseudoLegalMove(game *GameState, fromRow, fromCol, toRow, toCol int) bool {
+	piece := game.Board[fromRow][fromCol]
+	target := game.Board[toRow][toCol]
+
+	// Can't capture own piece
+	if target.Color == piece.Color {
+		return false
+	}
+
+	// Can't stay on same square
+	if fromRow == toRow && fromCol == toCol {
+		return false
+	}
+
+	switch piece.Type {
+	case "pawn":
+		return e.isPawnMove(game, fromRow, fromCol, toRow, toCol, piece.Color)
+	case "knight":
+		return e.canKnightAttack(fromRow, fromCol, toRow, toCol)
+	case "bishop":
+		return e.isDiagonal(fromRow, fromCol, toRow, toCol) && e.isPathClear(game.Board, fromRow, fromCol, toRow, toCol)
+	case "rook":
+		return e.isStraight(fromRow, fromCol, toRow, toCol) && e.isPathClear(game.Board, fromRow, fromCol, toRow, toCol)
+	case "queen":
+		return (e.isDiagonal(fromRow, fromCol, toRow, toCol) || e.isStraight(fromRow, fromCol, toRow, toCol)) &&
+			e.isPathClear(game.Board, fromRow, fromCol, toRow, toCol)
+	case "king":
+		return e.canKingAttack(fromRow, fromCol, toRow, toCol)
+	}
+	return false
+}
+
+func (e *Engine) isPawnMove(game *GameState, fromRow, fromCol, toRow, toCol int, color string) bool {
+	direction := 1
+	if color == "white" {
+		direction = -1
+	}
+
+	// Forward move
+	if fromCol == toCol {
+		// Single step
+		if toRow == fromRow+direction && game.Board[toRow][toCol].Type == "" {
+			return true
+		}
+		// Double step from starting position
+		startRow := 6
+		if color == "black" {
+			startRow = 1
+		}
+		if fromRow == startRow && toRow == fromRow+2*direction &&
+			game.Board[toRow][toCol].Type == "" && game.Board[fromRow+direction][fromCol].Type == "" {
+			return true
+		}
+	}
+
+	// Capture
+	if abs(toCol-fromCol) == 1 && toRow == fromRow+direction {
+		if game.Board[toRow][toCol].Type != "" {
+			return true
+		}
+		// En passant
+		if game.EnPassantSquare != "" {
+			epCol := int(game.EnPassantSquare[0] - 'a')
+			epRow := int(game.EnPassantSquare[1] - '1')
+			if toRow == epRow && toCol == epCol {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func (e *Engine) wouldBeInCheck(board [][]Piece, color string) bool {
+	kingPos := e.findKing(board, color)
+	if kingPos == nil {
+		return false
+	}
+
+	opponentColor := e.oppositeColor(color)
+	for row := 0; row < 8; row++ {
+		for col := 0; col < 8; col++ {
+			piece := board[row][col]
+			if piece.Color == opponentColor && piece.Type != "" {
+				// Use a simplified attack check for the temporary board
+				if e.canPieceAttackSquare(piece, row, col, kingPos.row, kingPos.col, board) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func (e *Engine) canPieceAttackSquare(piece Piece, fromRow, fromCol, toRow, toCol int, board [][]Piece) bool {
+	switch piece.Type {
+	case "pawn":
+		direction := 1
+		if piece.Color == "white" {
+			direction = -1
+		}
+		return (fromRow+direction == toRow) && (fromCol-1 == toCol || fromCol+1 == toCol)
+	case "knight":
+		return e.canKnightAttack(fromRow, fromCol, toRow, toCol)
+	case "bishop":
+		return e.isDiagonal(fromRow, fromCol, toRow, toCol) && e.isPathClear(board, fromRow, fromCol, toRow, toCol)
+	case "rook":
+		return e.isStraight(fromRow, fromCol, toRow, toCol) && e.isPathClear(board, fromRow, fromCol, toRow, toCol)
+	case "queen":
+		return (e.isDiagonal(fromRow, fromCol, toRow, toCol) || e.isStraight(fromRow, fromCol, toRow, toCol)) &&
+			e.isPathClear(board, fromRow, fromCol, toRow, toCol)
+	case "king":
+		return e.canKingAttack(fromRow, fromCol, toRow, toCol)
+	}
+	return false
+}
+
+func (e *Engine) copyBoard(board [][]Piece) [][]Piece {
+	newBoard := make([][]Piece, 8)
+	for i := range board {
+		newBoard[i] = make([]Piece, 8)
+		copy(newBoard[i], board[i])
+	}
+	return newBoard
+}
+
+func (e *Engine) isInsufficientMaterial(game *GameState) bool {
+	// Simple check: king vs king, king + minor piece vs king
+	whitePieces, blackPieces := e.countPieces(game.Board)
+
+	// King vs king
+	if whitePieces == 1 && blackPieces == 1 {
+		return true
+	}
+
+	// King + minor piece vs king
+	if (whitePieces == 1 && blackPieces == 2 && e.hasOnlyMinorPieces(game.Board, "black")) ||
+		(blackPieces == 1 && whitePieces == 2 && e.hasOnlyMinorPieces(game.Board, "white")) {
+		return true
+	}
+
+	return false
+}
+
+func (e *Engine) countPieces(board [][]Piece) (white, black int) {
+	for row := 0; row < 8; row++ {
+		for col := 0; col < 8; col++ {
+			piece := board[row][col]
+			if piece.Type != "" && piece.Type != "king" {
+				if piece.Color == "white" {
+					white++
+				} else {
+					black++
+				}
+			}
+		}
+	}
+	// Always count kings
+	white++
+	black++
+	return
+}
+
+func (e *Engine) hasOnlyMinorPieces(board [][]Piece, color string) bool {
+	for row := 0; row < 8; row++ {
+		for col := 0; col < 8; col++ {
+			piece := board[row][col]
+			if piece.Color == color && piece.Type != "" && piece.Type != "king" {
+				if piece.Type != "bishop" && piece.Type != "knight" {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+func (e *Engine) oppositeColor(color string) string {
+	if color == "white" {
+		return "black"
+	}
+	return "white"
+}
+
+func abs(x int) int {
+	if x < 0 {
+		return -x
+	}
+	return x
+}
+
+func sign(x int) int {
+	if x < 0 {
+		return -1
+	}
+	if x > 0 {
+		return 1
+	}
+	return 0
+}
+
+// stateToFEN converts a GameState to FEN notation
+func stateToFEN(state *GameState) string {
+	var fen strings.Builder
+
+	// Piece placement
+	for row := 7; row >= 0; row-- {
+		empty := 0
+		for col := 0; col < 8; col++ {
+			piece := state.Board[row][col]
+			if piece.Type == "" {
+				empty++
+			} else {
+				if empty > 0 {
+					fen.WriteString(fmt.Sprintf("%d", empty))
+					empty = 0
+				}
+				fen.WriteString(pieceToFENChar(piece))
+			}
+		}
+		if empty > 0 {
+			fen.WriteString(fmt.Sprintf("%d", empty))
+		}
+		if row > 0 {
+			fen.WriteString("/")
+		}
+	}
+
+	// Turn
+	fen.WriteString(" ")
+	if state.Turn == "white" {
+		fen.WriteString("w")
+	} else {
+		fen.WriteString("b")
+	}
+
+	// Castling availability
+	fen.WriteString(" ")
+	castling := ""
+	if state.CastlingRights.WhiteKingside {
+		castling += "K"
+	}
+	if state.CastlingRights.WhiteQueenside {
+		castling += "Q"
+	}
+	if state.CastlingRights.BlackKingside {
+		castling += "k"
+	}
+	if state.CastlingRights.BlackQueenside {
+		castling += "q"
+	}
+	if castling == "" {
+		castling = "-"
+	}
+	fen.WriteString(castling)
+
+	// En passant target square
+	fen.WriteString(" ")
+	if state.EnPassantSquare != "" {
+		fen.WriteString(state.EnPassantSquare)
+	} else {
+		fen.WriteString("-")
+	}
+
+	// Halfmove clock
+	fen.WriteString(fmt.Sprintf(" %d", state.HalfmoveClock))
+
+	// Fullmove number
+	fen.WriteString(fmt.Sprintf(" %d", len(state.MoveHistory)/2+1))
+
+	return fen.String()
+}
+
+func pieceToFENChar(piece Piece) string {
+	chars := map[string]string{
+		"pawn":   "p",
+		"knight": "n",
+		"bishop": "b",
+		"rook":   "r",
+		"queen":  "q",
+		"king":   "k",
+	}
+	char := chars[piece.Type]
+	if piece.Color == "white" {
+		return strings.ToUpper(char)
+	}
+	return char
 }

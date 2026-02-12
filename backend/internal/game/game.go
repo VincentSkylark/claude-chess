@@ -144,8 +144,10 @@ func (m *Manager) MakeMove(w http.ResponseWriter, r *http.Request) {
 	if state != nil && len(state.MoveHistory) > 0 {
 		lastMove := state.MoveHistory[len(state.MoveHistory)-1]
 		moveNumber := len(state.MoveHistory)
-		fenBefore := BoardToFEN(state) // Current state is after move
-		fenAfter := BoardToFEN(state)
+
+		// Use FEN from the move result for accurate tracking
+		fenBefore := result.FENBeforeMove
+		fenAfter := result.FENAfterMove
 
 		err := storage.SaveMove(m.db, gameID, moveNumber, lastMove.Notation, lastMove.From, lastMove.To, fenBefore, fenAfter)
 		if err != nil {
@@ -161,6 +163,8 @@ func (m *Manager) MakeMove(w http.ResponseWriter, r *http.Request) {
 		storage.UpdateGameStatus(m.db, gameID, "checkmate", true)
 	} else if result.IsStalemate {
 		storage.UpdateGameStatus(m.db, gameID, "stalemate", true)
+	} else if result.IsDraw {
+		storage.UpdateGameStatus(m.db, gameID, "draw", true)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
