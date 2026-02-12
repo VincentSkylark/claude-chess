@@ -23,6 +23,24 @@ Each session should add an entry at the TOP of this file.
 
 ## [2026-02-12] Session Summary
 - **Agent**: Coding
+- **Focus**: F008 - Game mode selection interface
+- **Completed**:
+  - F008: Game mode selection interface
+- **Details**:
+  - Created Menu.tsx: Complete game mode selection with three views (main, AI, multiplayer)
+  - AI mode: Visual difficulty selector (Beginner/Intermediate/Advanced) with level descriptions
+  - Multiplayer mode: Host Game section with public IP fetch and copy-to-clipboard
+  - Multiplayer mode: Connect to Game section with IP input and validation
+  - Created MoveHistory.tsx: Move list display with move pairs and highlighting
+  - Added undoMove function to useGameState hook for undo functionality
+  - Updated App.tsx: Integrated Menu component, added undo button for AI games
+  - Features: Responsive design, IP validation, clipboard support, navigation between views
+  - Frontend and backend both compile successfully
+- **Blockers**: None
+- **Next Steps**: F012 - AI opponent integration (or F010/F009/F011)
+
+## [2026-02-12] Session Summary
+- **Agent**: Coding
 - **Focus**: F007 - Chess board UI component with React
 - **Completed**:
   - F007: Chess board UI component

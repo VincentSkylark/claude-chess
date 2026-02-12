@@ -296,6 +296,7 @@ export interface UseGameStateReturn {
   kingInCheck: Position | null;
   selectSquare: (position: Position) => void;
   makeMove: (from: Position, to: Position, promotion?: PieceType) => boolean;
+  undoMove: () => void;
   startNewGame: (mode: GameMode, difficulty?: AIDifficulty) => void;
   resetGame: () => void;
   setBoard: (board: Board) => void;
@@ -463,6 +464,58 @@ export function useGameState(): UseGameStateReturn {
     setValidMoves([]);
   }, []);
 
+  const undoMove = useCallback(() => {
+    if (gameState.moveHistory.length === 0) return;
+
+    // For AI games, undo 2 moves (player + AI)
+    const movesToUndo = gameState.gameMode === 'ai' ? 2 : 1;
+    const actualMovesToUndo = Math.min(movesToUndo, gameState.moveHistory.length);
+    const newMoveHistory = gameState.moveHistory.slice(0, -actualMovesToUndo);
+
+    // Rebuild board state from remaining moves
+    let newBoard = createInitialBoard();
+    const newCapturedPieces = { white: [] as Piece[], black: [] as Piece[] };
+
+    for (const move of newMoveHistory) {
+      const capturedPiece = newBoard[move.to.row][move.to.col];
+      if (capturedPiece) {
+        newCapturedPieces[capturedPiece.color].push(capturedPiece);
+      }
+
+      // Apply the move
+      let pieceToMove = newBoard[move.from.row][move.from.col];
+      if (move.promotion && pieceToMove) {
+        pieceToMove = { type: move.promotion, color: pieceToMove.color };
+      }
+      newBoard[move.to.row][move.to.col] = pieceToMove;
+      newBoard[move.from.row][move.from.col] = null;
+    }
+
+    // Determine whose turn it is
+    const newTurn = newMoveHistory.length % 2 === 0 ? 'white' : 'black';
+
+    // Update last move
+    const newLastMove = newMoveHistory.length > 0
+      ? {
+          from: newMoveHistory[newMoveHistory.length - 1].from,
+          to: newMoveHistory[newMoveHistory.length - 1].to,
+        }
+      : null;
+
+    setGameState(prev => ({
+      ...prev,
+      board: newBoard,
+      currentTurn: newTurn,
+      moveHistory: newMoveHistory,
+      capturedPieces: newCapturedPieces,
+      isCheckmate: false,
+      isStalemate: false,
+    }));
+
+    setLastMove(newLastMove);
+    setSelectedSquare(null);
+  }, [gameState]);
+
   return {
     gameState,
     selectedSquare,
@@ -471,6 +524,7 @@ export function useGameState(): UseGameStateReturn {
     kingInCheck,
     selectSquare,
     makeMove,
+    undoMove,
     startNewGame,
     resetGame,
     setBoard,
