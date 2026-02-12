@@ -1,0 +1,220 @@
+{
+  "project": {
+    "name": "Chess Game Web Application",
+    "description": "A full-stack chess game application supporting AI opponents and multiplayer via IP, with move recording and undo functionality",
+    "tech_stack": [
+      "TypeScript",
+      "React",
+      "Vite",
+      "TailwindCSS",
+      "Go",
+      "SQLite3",
+      "UCI Chess Engine"
+    ],
+    "created_at": "2024-01-19"
+  },
+  "features": [
+    {
+      "id": "F001",
+      "category": "setup",
+      "description": "Project structure is initialized with frontend and backend directories",
+      "steps": [
+        "Create frontend/ directory with Vite + React + TypeScript setup",
+        "Create backend/ directory with Go module initialization",
+        "Configure TailwindCSS in frontend",
+        "Initialize SQLite3 database schema",
+        "Create root-level scripts for running both frontend and backend"
+      ],
+      "priority": "critical",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F002",
+      "category": "chess-engine",
+      "description": "Chess engine abstraction layer with UCI protocol support",
+      "steps": [
+        "Define ChessEngine interface in Go",
+        "Implement UCI protocol parser and communicator",
+        "Create engine manager to handle engine lifecycle",
+        "Abstract engine communication for future 3rd party engine support"
+      ],
+      "priority": "critical",
+      "passes": false,
+      "notes": "Engine should be swappable - interface allows any UCI-compatible engine"
+    },
+    {
+      "id": "F003",
+      "category": "chess-engine",
+      "description": "Local custom chess engine implementation with UCI support",
+      "steps": [
+        "Implement move generation (legal moves for all pieces)",
+        "Implement board state management",
+        "Implement basic evaluation function",
+        "Implement minimax algorithm with alpha-beta pruning",
+        "Implement difficulty levels 1-3 (search depth variation)",
+        "Expose engine via UCI protocol"
+      ],
+      "priority": "critical",
+      "passes": false,
+      "notes": "Level 1: depth 2, Level 2: depth 4, Level 3: depth 6"
+    },
+    {
+      "id": "F004",
+      "category": "backend",
+      "description": "Go backend API for game management",
+      "steps": [
+        "Create REST API endpoints for game CRUD",
+        "Implement WebSocket for real-time multiplayer moves",
+        "Create endpoints for AI move calculation",
+        "Implement game state persistence with SQLite3",
+        "Add endpoints for move history and undo"
+      ],
+      "priority": "high",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F005",
+      "category": "backend",
+      "description": "Game session and state management",
+      "steps": [
+        "Implement game session creation (vs AI or vs Player)",
+        "Track current board state in database",
+        "Implement FEN notation storage for board states",
+        "Track game status (ongoing, checkmate, stalemate, draw)"
+      ],
+      "priority": "high",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F006",
+      "category": "backend",
+      "description": "Move recording and undo functionality for AI games",
+      "steps": [
+        "Store all moves in chronological order",
+        "Implement move undo (revert to previous state)",
+        "When undoing in AI game, undo both AI and player moves",
+        "Update board state after undo"
+      ],
+      "priority": "high",
+      "passes": false,
+      "notes": "Undo only available in AI mode to prevent abuse in multiplayer"
+    },
+    {
+      "id": "F007",
+      "category": "frontend",
+      "description": "Chess board UI component with React",
+      "steps": [
+        "Create 8x8 chess board grid with TailwindCSS",
+        "Render pieces with proper positioning",
+        "Highlight selected piece and valid moves",
+        "Animate piece movement",
+        "Support drag-and-drop and click-to-move"
+      ],
+      "priority": "high",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F008",
+      "category": "frontend",
+      "description": "Game mode selection interface",
+      "steps": [
+        "Create main menu with game mode options",
+        "Implement 'Play vs AI' option with difficulty selector (Level 1-3)",
+        "Implement 'Play vs Friend' option with IP input",
+        "Implement 'Host Game' option to get shareable IP"
+      ],
+      "priority": "high",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F009",
+      "category": "frontend",
+      "description": "Move history panel with undo capability",
+      "steps": [
+        "Display move list in algebraic notation",
+        "Highlight current position in history",
+        "Allow clicking on moves to view board state",
+        "Implement undo button (only for AI games)"
+      ],
+      "priority": "medium",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F010",
+      "category": "frontend",
+      "description": "Real-time multiplayer via WebSocket",
+      "steps": [
+        "Connect to backend WebSocket for multiplayer games",
+        "Send and receive moves in real-time",
+        "Handle connection drops gracefully",
+        "Show opponent's cursor/selection (optional)"
+      ],
+      "priority": "high",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F011",
+      "category": "frontend",
+      "description": "Game status indicators",
+      "steps": [
+        "Display current turn (white/black)",
+        "Show check indicator",
+        "Show checkmate/stalemate/draw notification",
+        "Display captured pieces for each side"
+      ],
+      "priority": "medium",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F012",
+      "category": "frontend",
+      "description": "AI opponent integration",
+      "steps": [
+        "Send player moves to backend",
+        "Receive AI moves from backend",
+        "Display AI thinking indicator",
+        "Handle AI move animation"
+      ],
+      "priority": "high",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F013",
+      "category": "database",
+      "description": "SQLite3 database schema and migrations",
+      "steps": [
+        "Create games table (id, mode, status, created_at, ended_at)",
+        "Create moves table (id, game_id, move_notation, from_sq, to_sq, fen_before, fen_after, created_at)",
+        "Create players table for multiplayer (id, game_id, color, ip_address)",
+        "Implement migration system"
+      ],
+      "priority": "critical",
+      "passes": false,
+      "notes": ""
+    },
+    {
+      "id": "F014",
+      "category": "deployment",
+      "description": "Build and deployment configuration",
+      "steps": [
+        "Configure Vite build for production",
+        "Build Go binary for backend",
+        "Create Docker configuration (optional)",
+        "Document how to run the application"
+      ],
+      "priority": "low",
+      "passes": false,
+      "notes": ""
+    }
+  ],
+  "schema_version": "1.0"
+}

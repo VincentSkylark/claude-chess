@@ -1,0 +1,16 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__zread__get_repo_structure",
+      "Bash(git --version)",
+      "Bash(go:*)",
+      "Bash(node:*)",
+      "Bash(npm:*)",
+      "Bash(npx vite:*)",
+      "Bash(where:*)",
+      "Bash(sqlite3:*)",
+      "Bash(gcc:*)",
+      "Bash(git init:*)"
+    ]
+  }
+}

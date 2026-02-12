@@ -1,0 +1,25 @@
+# Claude Progress Log
+
+This file tracks progress across all coding agent sessions.
+Each session should add an entry at the TOP of this file.
+
+---
+
+## Format
+
+```
+## [DATE] Session Summary
+- **Agent**: Initializer / Coding
+- **Focus**: What was worked on
+- **Completed**: Features marked as passing
+- **In Progress**: Features being worked on
+- **Blockers**: Any issues encountered
+- **Next Steps**: What the next session should focus on
+```
+
+---
+
+## Session History
+
+<!-- Add new sessions above this line -->
+
