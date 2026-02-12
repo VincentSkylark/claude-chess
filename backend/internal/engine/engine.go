@@ -246,7 +246,9 @@ func (e *Engine) applyMove(game *GameState, from, to, promotion string) {
 func (e *Engine) makeAIMove(game *GameState) *Move {
 	// Get AI move using UCI interface
 	depth := getDepthForDifficulty(game.Difficulty)
-	moveStr := e.uci.GetBestMove(game.Board, game.Turn, depth)
+	// Convert board to uci.Piece format
+	uciBoard := convertToUCIBoard(game.Board)
+	moveStr := e.uci.GetBestMove(uciBoard, game.Turn, depth)
 
 	if moveStr == "" {
 		return nil
@@ -306,4 +308,19 @@ func createInitialBoard() [][]Piece {
 	}
 
 	return board
+}
+
+// convertToUCIBoard converts engine.Piece board to uci.Piece board
+func convertToUCIBoard(board [][]Piece) [][]uci.Piece {
+	uciBoard := make([][]uci.Piece, 8)
+	for i := range uciBoard {
+		uciBoard[i] = make([]uci.Piece, 8)
+		for j := range uciBoard[i] {
+			uciBoard[i][j] = uci.Piece{
+				Type:  board[i][j].Type,
+				Color: board[i][j].Color,
+			}
+		}
+	}
+	return uciBoard
 }
