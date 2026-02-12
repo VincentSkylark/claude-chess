@@ -2,15 +2,25 @@
   "permissions": {
     "allow": [
       "mcp__zread__get_repo_structure",
-      "Bash(git --version)",
+      "Bash(git:*)",
       "Bash(go:*)",
       "Bash(node:*)",
       "Bash(npm:*)",
-      "Bash(npx vite:*)",
+      "Bash(npx:*)",
       "Bash(where:*)",
       "Bash(sqlite3:*)",
       "Bash(gcc:*)",
-      "Bash(git init:*)"
+      "Bash(mkdir:*)",
+      "Bash(ls:*)",
+      "Bash(cd:*)",
+      "Bash(dir:*)",
+      "Bash(type:*)",
+      "Bash(del:*)",
+      "Bash(copy:*)",
+      "Bash(move:*)",
+      "Bash(timeout:*)",
+      "Write",
+      "Edit"
     ]
   }
 }
