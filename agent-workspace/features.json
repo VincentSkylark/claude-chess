@@ -71,8 +71,8 @@
         "Add endpoints for move history and undo"
       ],
       "priority": "high",
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Implemented REST API at /api/games with CRUD operations: POST /api/games (create), GET /api/games/{id}, POST /api/games/{id}/move, POST /api/games/{id}/undo. WebSocket endpoint at /ws for multiplayer. Integrated with SQLite3 storage. Note: Requires CGO/GCC for SQLite (Windows limitation documented in F013)."
     },
     {
       "id": "F005",

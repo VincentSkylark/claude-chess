@@ -2,10 +2,11 @@ package main
 
 import (
 	"log"
+	"net/http"
+
 	"chess-game/internal/game"
 	"chess-game/internal/multiplayer"
 	"chess-game/internal/storage"
-	"net/http"
 
 	"github.com/gorilla/mux"
 )
@@ -18,8 +19,8 @@ func main() {
 	}
 	defer db.Close()
 
-	// Create game manager
-	gameManager := game.NewManager()
+	// Create game manager with database
+	gameManager := game.NewManager(db)
 
 	// Create multiplayer hub
 	hub := multiplayer.NewHub()
@@ -28,17 +29,24 @@ func main() {
 	// Setup router
 	r := mux.NewRouter()
 
-	// API routes
+	// API routes - matching specification /api/games/:id
 	api := r.PathPrefix("/api").Subrouter()
-	api.HandleFunc("/game/new", gameManager.NewGame).Methods("POST")
-	api.HandleFunc("/game/{id}", gameManager.GetGame).Methods("GET")
-	api.HandleFunc("/game/{id}/move", gameManager.MakeMove).Methods("POST")
-	api.HandleFunc("/game/{id}/undo", gameManager.UndoMove).Methods("POST")
+	api.HandleFunc("/games", gameManager.NewGame).Methods("POST")
+	api.HandleFunc("/games/{id}", gameManager.GetGame).Methods("GET")
+	api.HandleFunc("/games/{id}/move", gameManager.MakeMove).Methods("POST")
+	api.HandleFunc("/games/{id}/undo", gameManager.UndoMove).Methods("POST")
 
 	// WebSocket endpoint for multiplayer
 	r.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		multiplayer.ServeWs(hub, w, r)
 	})
+
+	// Health check endpoint
+	r.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte(`{"status":"ok"}`))
+	}).Methods("GET")
 
 	// CORS middleware
 	r.Use(func(next http.Handler) http.Handler {

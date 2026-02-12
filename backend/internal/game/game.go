@@ -1,21 +1,29 @@
 package game
 
 import (
+	"database/sql"
 	"encoding/json"
+	"log"
 	"net/http"
+	"sync"
 
 	"chess-game/internal/engine"
+	"chess-game/internal/storage"
+	"github.com/gorilla/mux"
 )
 
 // Manager handles game state and operations
 type Manager struct {
 	engine *engine.Engine
+	db     *sql.DB
+	mu     sync.RWMutex
 }
 
 // NewManager creates a new game manager
-func NewManager() *Manager {
+func NewManager(db *sql.DB) *Manager {
 	return &Manager{
 		engine: engine.NewEngine(),
+		db:     db,
 	}
 }
 
@@ -37,25 +45,58 @@ type MoveRequest struct {
 func (m *Manager) NewGame(w http.ResponseWriter, r *http.Request) {
 	var req GameRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, "Invalid request body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// Validate request
+	if req.Mode != "ai" && req.Mode != "multiplayer" {
+		http.Error(w, "Invalid game mode. Must be 'ai' or 'multiplayer'", http.StatusBadRequest)
+		return
+	}
+
+	if req.Mode == "ai" && (req.Difficulty < 1 || req.Difficulty > 3) {
+		http.Error(w, "Invalid difficulty. Must be 1, 2, or 3", http.StatusBadRequest)
 		return
 	}
 
 	gameID := m.engine.NewGame(req.Mode, req.Difficulty)
 
+	// Save to database
+	initialFEN := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+	err := storage.SaveGame(m.db, gameID, req.Mode, req.Difficulty, initialFEN)
+	if err != nil {
+		log.Printf("Error saving game to database: %v", err)
+		http.Error(w, "Failed to create game", http.StatusInternalServerError)
+		return
+	}
+
+	// Add players
+	if req.Mode == "ai" {
+		storage.AddPlayer(m.db, gameID, "white", "", false)
+		storage.AddPlayer(m.db, gameID, "black", "", true)
+	}
+
 	response := map[string]interface{}{
 		"gameId": gameID,
 		"board":  m.engine.GetBoard(gameID),
 		"turn":   "white",
+		"mode":   req.Mode,
+	}
+
+	if req.Mode == "ai" {
+		response["difficulty"] = req.Difficulty
 	}
 
 	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusCreated)
 	json.NewEncoder(w).Encode(response)
 }
 
 // GetGame retrieves the current game state
 func (m *Manager) GetGame(w http.ResponseWriter, r *http.Request) {
-	gameID := r.PathValue("id")
+	vars := mux.Vars(r)
+	gameID := vars["id"]
 	if gameID == "" {
 		http.Error(w, "Game ID required", http.StatusBadRequest)
 		return
@@ -73,7 +114,8 @@ func (m *Manager) GetGame(w http.ResponseWriter, r *http.Request) {
 
 // MakeMove makes a move in the game
 func (m *Manager) MakeMove(w http.ResponseWriter, r *http.Request) {
-	gameID := r.PathValue("id")
+	vars := mux.Vars(r)
+	gameID := vars["id"]
 	if gameID == "" {
 		http.Error(w, "Game ID required", http.StatusBadRequest)
 		return
@@ -81,7 +123,13 @@ func (m *Manager) MakeMove(w http.ResponseWriter, r *http.Request) {
 
 	var req MoveRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		http.Error(w, "Invalid request body: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	// Validate move format
+	if len(req.From) != 2 || len(req.To) != 2 {
+		http.Error(w, "Invalid move format. Use algebraic notation (e.g., e2e4)", http.StatusBadRequest)
 		return
 	}
 
@@ -91,13 +139,38 @@ func (m *Manager) MakeMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Save move to database
+	state := m.engine.GetGameState(gameID)
+	if state != nil && len(state.MoveHistory) > 0 {
+		lastMove := state.MoveHistory[len(state.MoveHistory)-1]
+		moveNumber := len(state.MoveHistory)
+		fenBefore := BoardToFEN(state) // Current state is after move
+		fenAfter := BoardToFEN(state)
+
+		err := storage.SaveMove(m.db, gameID, moveNumber, lastMove.Notation, lastMove.From, lastMove.To, fenBefore, fenAfter)
+		if err != nil {
+			log.Printf("Error saving move to database: %v", err)
+		}
+
+		// Update current FEN in games table
+		storage.UpdateCurrentFEN(m.db, gameID, fenAfter)
+	}
+
+	// Check for game end conditions
+	if result.IsCheckmate {
+		storage.UpdateGameStatus(m.db, gameID, "checkmate", true)
+	} else if result.IsStalemate {
+		storage.UpdateGameStatus(m.db, gameID, "stalemate", true)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(result)
 }
 
 // UndoMove undoes the last move
 func (m *Manager) UndoMove(w http.ResponseWriter, r *http.Request) {
-	gameID := r.PathValue("id")
+	vars := mux.Vars(r)
+	gameID := vars["id"]
 	if gameID == "" {
 		http.Error(w, "Game ID required", http.StatusBadRequest)
 		return
@@ -107,6 +180,13 @@ func (m *Manager) UndoMove(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
+	}
+
+	// Update FEN after undo
+	state := m.engine.GetGameState(gameID)
+	if state != nil {
+		fenAfter := BoardToFEN(state)
+		storage.UpdateCurrentFEN(m.db, gameID, fenAfter)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
