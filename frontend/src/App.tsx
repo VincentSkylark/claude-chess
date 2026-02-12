@@ -4,7 +4,7 @@ import { Board } from './components/Board';
 import { GameInfo, AIThinkingIndicator, ConnectionStatus } from './components/GameInfo';
 import { MoveHistory } from './components/MoveHistory';
 import { useGameState, useAIGame, useMultiplayerGame } from './hooks';
-import { Position, GameMode, PieceType, AIDifficulty } from './types/chess';
+import { Position, GameMode, PieceType, AIDifficulty, Board as BoardType } from './types/chess';
 import './App.css';
 
 function App() {
@@ -26,6 +26,10 @@ function App() {
   const isMultiplayerGame = gameMode === 'multiplayer';
   const isOnlineGame = isAIGame && aiGame.gameState.isInitialized;
   const isWSConnected = isMultiplayerGame && multiplayerGame.gameState.isConnected;
+  const isLocalGame = !isOnlineGame && !isWSConnected;
+
+  // Check if viewing history in local game
+  const isViewingHistory = isLocalGame && localGame.viewingMoveIndex !== null;
 
   // Get current game state based on mode
   const getGameState = () => {
@@ -37,6 +41,8 @@ function App() {
   const getValidMoves = () => {
     if (isOnlineGame) return aiGame.validMoves;
     if (isWSConnected) return multiplayerGame.validMoves;
+    // No valid moves when viewing history
+    if (isViewingHistory) return [];
     return localGame.validMoves;
   };
 
@@ -52,12 +58,24 @@ function App() {
     return localGame.kingInCheck;
   };
 
+  // Get board - use viewing board when viewing history
+  const getBoard = (): BoardType => {
+    if (isViewingHistory && localGame.viewingBoard) {
+      return localGame.viewingBoard;
+    }
+    return getGameState().board;
+  };
+
   const gameState = getGameState();
+  const board = getBoard();
   const validMoves = getValidMoves();
   const lastMove = getLastMove();
   const kingInCheck = getKingInCheck();
 
   const handleMove = useCallback(async (from: Position, to: Position, promotion?: PieceType) => {
+    // Can't move while viewing history
+    if (isViewingHistory) return;
+
     if (isOnlineGame) {
       await aiGame.makeMove(from, to, promotion);
     } else if (isWSConnected) {
@@ -65,7 +83,7 @@ function App() {
     } else {
       localGame.makeMove(from, to, promotion);
     }
-  }, [isOnlineGame, isWSConnected, aiGame, multiplayerGame, localGame]);
+  }, [isOnlineGame, isWSConnected, isViewingHistory, aiGame, multiplayerGame, localGame]);
 
   const handleStartGame = useCallback(async (mode: GameMode, options?: GameOptions) => {
     setGameMode(mode);
@@ -106,6 +124,18 @@ function App() {
     // No undo in multiplayer
   }, [isOnlineGame, isWSConnected, aiGame, localGame]);
 
+  const handleViewMove = useCallback((moveIndex: number) => {
+    if (isLocalGame) {
+      localGame.viewBoardAtMove(moveIndex);
+    }
+  }, [isLocalGame, localGame]);
+
+  const handleReturnToCurrent = useCallback(() => {
+    if (isLocalGame) {
+      localGame.returnToCurrentPosition();
+    }
+  }, [isLocalGame, localGame]);
+
   if (showMenu) {
     return <Menu onStartGame={handleStartGame} />;
   }
@@ -113,12 +143,33 @@ function App() {
   const canUndo = isAIGame && gameState.moveHistory.length > 0 && !isWSConnected;
   const isDisabled = gameState.isCheckmate || gameState.isStalemate ||
     (isOnlineGame && aiGame.gameState.isAIThinking) ||
-    (isWSConnected && !multiplayerGame.isMyTurn);
+    (isWSConnected && !multiplayerGame.isMyTurn) ||
+    isViewingHistory;
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
       {/* AI Thinking Indicator */}
       <AIThinkingIndicator isVisible={isOnlineGame && aiGame.gameState.isAIThinking} />
+
+      {/* Viewing History Indicator */}
+      {isViewingHistory && (
+        <div className="fixed top-20 left-1/2 transform -translate-x-1/2 z-40">
+          <div className="bg-blue-900/90 border border-blue-500 rounded-lg px-4 py-2 shadow-lg">
+            <div className="flex items-center gap-2">
+              <svg className="w-5 h-5 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span className="text-blue-300">Viewing move {(localGame.viewingMoveIndex ?? 0) + 1}</span>
+              <button
+                onClick={handleReturnToCurrent}
+                className="ml-2 text-xs px-2 py-1 bg-blue-600 hover:bg-blue-700 rounded transition"
+              >
+                Return to current
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <header className="p-4 bg-gray-800 shadow-lg">
         <div className="container mx-auto flex items-center justify-between">
@@ -166,7 +217,7 @@ function App() {
           {/* Chess Board */}
           <div className="flex justify-center">
             <Board
-              board={gameState.board}
+              board={board}
               currentTurn={gameState.currentTurn}
               validMoves={validMoves}
               lastMove={lastMove}
@@ -197,13 +248,16 @@ function App() {
               isStalemate={gameState.isStalemate}
               capturedPieces={gameState.capturedPieces}
               onUndo={handleUndoMove}
-              canUndo={canUndo}
+              canUndo={canUndo && !isViewingHistory}
             />
 
             {/* Move History */}
             <MoveHistory
               moves={gameState.moveHistory}
               currentMoveIndex={gameState.moveHistory.length - 1}
+              viewingMoveIndex={isLocalGame ? localGame.viewingMoveIndex ?? undefined : undefined}
+              onMoveClick={isLocalGame ? handleViewMove : undefined}
+              onReturnToCurrent={isLocalGame ? handleReturnToCurrent : undefined}
             />
           </div>
         </div>

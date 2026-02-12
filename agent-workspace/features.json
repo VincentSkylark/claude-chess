@@ -142,8 +142,8 @@
         "Implement undo button (only for AI games)"
       ],
       "priority": "medium",
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Implemented complete move history panel with all features: MoveHistory.tsx displays moves in algebraic notation with move pairs (white/black), highlights current position with yellow background and viewing position with blue highlight. Added viewBoardAtMove and returnToCurrentPosition functions to useGameState hook for viewing historical board states. Click on any move to view the board at that point in the game, with 'Return to current' button and visual indicator showing viewing state. Undo button in GameInfo component works for AI games. Board is disabled while viewing history to prevent moves during review."
     },
     {
       "id": "F010",
@@ -170,8 +170,8 @@
         "Display captured pieces for each side"
       ],
       "priority": "medium",
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Already implemented in GameInfo.tsx: Current turn display with white/black circle indicator, check indicator with red animated text, checkmate/stalemate notifications with winner announcement, captured pieces display sorted by piece value (queen, rook, bishop, knight, pawn). All status indicators working and styled with TailwindCSS. Component integrated into App.tsx game view."
     },
     {
       "id": "F012",

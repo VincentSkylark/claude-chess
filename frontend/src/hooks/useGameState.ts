@@ -294,6 +294,8 @@ export interface UseGameStateReturn {
   validMoves: Position[];
   lastMove: { from: Position; to: Position } | null;
   kingInCheck: Position | null;
+  viewingMoveIndex: number | null;
+  viewingBoard: Board | null;
   selectSquare: (position: Position) => void;
   makeMove: (from: Position, to: Position, promotion?: PieceType) => boolean;
   undoMove: () => void;
@@ -302,6 +304,8 @@ export interface UseGameStateReturn {
   setBoard: (board: Board) => void;
   setCurrentTurn: (turn: PieceColor) => void;
   loadGame: (state: Partial<GameState>) => void;
+  viewBoardAtMove: (moveIndex: number) => void;
+  returnToCurrentPosition: () => void;
 }
 
 export function useGameState(): UseGameStateReturn {
@@ -320,6 +324,8 @@ export function useGameState(): UseGameStateReturn {
   const [selectedSquare, setSelectedSquare] = useState<Position | null>(null);
   const [validMoves, setValidMoves] = useState<Position[]>([]);
   const [lastMove, setLastMove] = useState<{ from: Position; to: Position } | null>(null);
+  const [viewingMoveIndex, setViewingMoveIndex] = useState<number | null>(null);
+  const [viewingBoard, setViewingBoard] = useState<Board | null>(null);
 
   // Calculate king position if in check
   const kingInCheck = gameState.isCheck
@@ -514,7 +520,42 @@ export function useGameState(): UseGameStateReturn {
 
     setLastMove(newLastMove);
     setSelectedSquare(null);
+    setViewingMoveIndex(null);
+    setViewingBoard(null);
   }, [gameState]);
+
+  const viewBoardAtMove = useCallback((moveIndex: number) => {
+    if (moveIndex < 0 || moveIndex >= gameState.moveHistory.length) return;
+
+    // Reconstruct board state up to this move
+    let board = createInitialBoard();
+
+    for (let i = 0; i <= moveIndex; i++) {
+      const move = gameState.moveHistory[i];
+      const piece = board[move.from.row][move.from.col];
+
+      if (piece) {
+        // Handle promotion
+        let pieceToPlace = piece;
+        if (move.promotion) {
+          pieceToPlace = { type: move.promotion, color: piece.color };
+        }
+
+        board[move.to.row][move.to.col] = pieceToPlace;
+        board[move.from.row][move.from.col] = null;
+      }
+    }
+
+    setViewingMoveIndex(moveIndex);
+    setViewingBoard(board);
+    setSelectedSquare(null);
+    setValidMoves([]);
+  }, [gameState.moveHistory]);
+
+  const returnToCurrentPosition = useCallback(() => {
+    setViewingMoveIndex(null);
+    setViewingBoard(null);
+  }, []);
 
   return {
     gameState,
@@ -522,6 +563,8 @@ export function useGameState(): UseGameStateReturn {
     validMoves,
     lastMove,
     kingInCheck,
+    viewingMoveIndex,
+    viewingBoard,
     selectSquare,
     makeMove,
     undoMove,
@@ -530,6 +573,8 @@ export function useGameState(): UseGameStateReturn {
     setBoard,
     setCurrentTurn,
     loadGame,
+    viewBoardAtMove,
+    returnToCurrentPosition,
   };
 }
 

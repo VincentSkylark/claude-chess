@@ -23,6 +23,26 @@ Each session should add an entry at the TOP of this file.
 
 ## [2026-02-12] Session Summary
 - **Agent**: Coding
+- **Focus**: F009 - Move history panel, F011 - Game status indicators
+- **Completed**:
+  - F009: Move history panel with undo capability
+  - F011: Game status indicators
+- **Details**:
+  - F011 was already fully implemented in GameInfo.tsx (turn indicator, check, checkmate/stalemate notifications, captured pieces)
+  - F009 enhanced with click-to-view board state functionality
+  - Added viewBoardAtMove and returnToCurrentPosition to useGameState hook
+  - Updated MoveHistory.tsx with viewingMoveIndex prop and visual indicators
+  - Blue highlight for viewed move, yellow for current position
+  - Added 'Return to current' button when viewing history
+  - Board disabled while viewing historical positions
+  - Visual overlay showing 'Viewing move X of Y' indicator
+  - Undo button disabled during history viewing
+  - Both frontend and backend compile successfully
+- **Blockers**: None
+- **Next Steps**: F014 - Build and deployment configuration
+
+## [2026-02-12] Session Summary
+- **Agent**: Coding
 - **Focus**: F010 - Real-time multiplayer via WebSocket
 - **Completed**:
   - F010: Real-time multiplayer via WebSocket
