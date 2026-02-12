@@ -23,6 +23,29 @@ Each session should add an entry at the TOP of this file.
 
 ## [2026-02-12] Session Summary
 - **Agent**: Coding
+- **Focus**: F010 - Real-time multiplayer via WebSocket
+- **Completed**:
+  - F010: Real-time multiplayer via WebSocket
+- **Details**:
+  - Created websocket.ts: WebSocket service with connect, disconnect, sendMove
+  - Automatic reconnection (5 attempts with exponential backoff)
+  - Message handling for game_start, move, disconnect events
+  - Created useMultiplayerGame.ts: Hook for multiplayer game state
+  - Player color assignment (host=white, guest=black)
+  - Turn-based move validation (isMyTurn check)
+  - Connection state management (connecting, waiting, connected)
+  - Created ConnectionStatus.tsx: Visual connection status indicator
+  - Updated App.tsx: Integrated multiplayer with tri-state game management
+  - Features: Real-time move broadcast, game start notification
+  - Opponent disconnect detection, turn indicator in header
+  - Connection error handling with visual feedback
+  - Backend WebSocket endpoint: /ws?game={gameId}
+  - Both frontend and backend compile successfully
+- **Blockers**: None
+- **Next Steps**: F009 - Move history panel or F011 - Game status indicators
+
+## [2026-02-12] Session Summary
+- **Agent**: Coding
 - **Focus**: F012 - AI opponent integration
 - **Completed**:
   - F012: AI opponent integration

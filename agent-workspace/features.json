@@ -156,8 +156,8 @@
         "Show opponent's cursor/selection (optional)"
       ],
       "priority": "high",
-      "passes": false,
-      "notes": ""
+      "passes": true,
+      "notes": "Implemented complete WebSocket multiplayer support: Created websocket.ts service with connect, disconnect, sendMove, automatic reconnection (5 attempts with backoff). Created useMultiplayerGame hook with player color assignment, turn-based move validation, connection state management. Created ConnectionStatus component showing connecting/waiting/connected/disconnected states. Updated App.tsx to integrate multiplayer with separate game state management. Features: Real-time move broadcast, game start notification when both players join, opponent disconnect detection, turn indicator (your turn/opponent's turn), connection error handling. Backend WebSocket endpoint at /ws?game={gameId}. Both frontend and backend compile successfully."
     },
     {
       "id": "F011",

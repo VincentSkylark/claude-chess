@@ -1,18 +1,21 @@
 import { useState, useCallback } from 'react';
 import { Menu, GameOptions } from './components/Menu';
 import { Board } from './components/Board';
-import { GameInfo, AIThinkingIndicator } from './components/GameInfo';
+import { GameInfo, AIThinkingIndicator, ConnectionStatus } from './components/GameInfo';
 import { MoveHistory } from './components/MoveHistory';
-import { useGameState, useAIGame } from './hooks';
+import { useGameState, useAIGame, useMultiplayerGame } from './hooks';
 import { Position, GameMode, PieceType, AIDifficulty } from './types/chess';
 import './App.css';
 
 function App() {
-  // Local game state (for multiplayer/offline)
+  // Local game state (for offline play)
   const localGame = useGameState();
 
   // AI game state (with backend integration)
   const aiGame = useAIGame();
+
+  // Multiplayer game state (with WebSocket)
+  const multiplayerGame = useMultiplayerGame();
 
   const [showMenu, setShowMenu] = useState(true);
   const [gameOptions, setGameOptions] = useState<GameOptions>({});
@@ -20,21 +23,49 @@ function App() {
 
   // Determine which game state to use
   const isAIGame = gameMode === 'ai';
+  const isMultiplayerGame = gameMode === 'multiplayer';
   const isOnlineGame = isAIGame && aiGame.gameState.isInitialized;
+  const isWSConnected = isMultiplayerGame && multiplayerGame.gameState.isConnected;
 
-  // Get current game state
-  const gameState = isOnlineGame ? aiGame.gameState : localGame.gameState;
-  const validMoves = isOnlineGame ? aiGame.validMoves : localGame.validMoves;
-  const lastMove = isOnlineGame ? aiGame.lastMove : localGame.lastMove;
-  const kingInCheck = isOnlineGame ? aiGame.kingInCheck : localGame.kingInCheck;
+  // Get current game state based on mode
+  const getGameState = () => {
+    if (isOnlineGame) return aiGame.gameState;
+    if (isWSConnected) return multiplayerGame.gameState;
+    return localGame.gameState;
+  };
+
+  const getValidMoves = () => {
+    if (isOnlineGame) return aiGame.validMoves;
+    if (isWSConnected) return multiplayerGame.validMoves;
+    return localGame.validMoves;
+  };
+
+  const getLastMove = () => {
+    if (isOnlineGame) return aiGame.lastMove;
+    if (isWSConnected) return multiplayerGame.lastMove;
+    return localGame.lastMove;
+  };
+
+  const getKingInCheck = () => {
+    if (isOnlineGame) return aiGame.kingInCheck;
+    if (isWSConnected) return multiplayerGame.kingInCheck;
+    return localGame.kingInCheck;
+  };
+
+  const gameState = getGameState();
+  const validMoves = getValidMoves();
+  const lastMove = getLastMove();
+  const kingInCheck = getKingInCheck();
 
   const handleMove = useCallback(async (from: Position, to: Position, promotion?: PieceType) => {
     if (isOnlineGame) {
       await aiGame.makeMove(from, to, promotion);
+    } else if (isWSConnected) {
+      multiplayerGame.makeMove(from, to, promotion);
     } else {
       localGame.makeMove(from, to, promotion);
     }
-  }, [isOnlineGame, aiGame, localGame]);
+  }, [isOnlineGame, isWSConnected, aiGame, multiplayerGame, localGame]);
 
   const handleStartGame = useCallback(async (mode: GameMode, options?: GameOptions) => {
     setGameMode(mode);
@@ -43,34 +74,46 @@ function App() {
     if (mode === 'ai') {
       // Start AI game with backend
       await aiGame.startNewGame((options?.difficulty || 2) as AIDifficulty);
+    } else if (mode === 'multiplayer') {
+      // Start multiplayer game via WebSocket
+      const gameId = options?.hostIP || generateGameId();
+      multiplayerGame.startGame(gameId, !!options?.hostIP);
     } else {
-      // Start local multiplayer game
+      // Start local game
       localGame.startNewGame(mode);
     }
 
     setShowMenu(false);
-  }, [aiGame, localGame]);
+  }, [aiGame, multiplayerGame, localGame]);
 
   const handleBackToMenu = useCallback(() => {
+    // Disconnect multiplayer if connected
+    if (isWSConnected) {
+      multiplayerGame.disconnect();
+    }
+
     setShowMenu(true);
     setGameMode(null);
     setGameOptions({});
-  }, []);
+  }, [isWSConnected, multiplayerGame]);
 
   const handleUndoMove = useCallback(async () => {
     if (isOnlineGame) {
       await aiGame.undoMove();
-    } else {
+    } else if (!isWSConnected) {
       localGame.undoMove();
     }
-  }, [isOnlineGame, aiGame, localGame]);
+    // No undo in multiplayer
+  }, [isOnlineGame, isWSConnected, aiGame, localGame]);
 
   if (showMenu) {
     return <Menu onStartGame={handleStartGame} />;
   }
 
-  const canUndo = isAIGame && gameState.moveHistory.length > 0;
-  const isDisabled = gameState.isCheckmate || gameState.isStalemate || (isOnlineGame && aiGame.gameState.isAIThinking);
+  const canUndo = isAIGame && gameState.moveHistory.length > 0 && !isWSConnected;
+  const isDisabled = gameState.isCheckmate || gameState.isStalemate ||
+    (isOnlineGame && aiGame.gameState.isAIThinking) ||
+    (isWSConnected && !multiplayerGame.isMyTurn);
 
   return (
     <div className="min-h-screen bg-gray-900 text-white">
@@ -97,12 +140,22 @@ function App() {
                   <span className="ml-2 text-blue-400 animate-pulse">Thinking...</span>
                 )}
               </span>
-            ) : (
+            ) : isMultiplayerGame ? (
               <span>
-                {gameOptions.hostIP ? 'Hosting' : 'Multiplayer'}
-                {gameOptions.hostIP && <span className="ml-1">({gameOptions.hostIP})</span>}
-                {gameOptions.connectIP && <span className="ml-1">({gameOptions.connectIP})</span>}
+                {multiplayerGame.gameState.playerColor ? (
+                  <span>Playing as {multiplayerGame.gameState.playerColor}</span>
+                ) : (
+                  <span>Multiplayer</span>
+                )}
+                {isWSConnected && !multiplayerGame.isMyTurn && (
+                  <span className="ml-2 text-yellow-400">Opponent's turn</span>
+                )}
+                {isWSConnected && multiplayerGame.isMyTurn && (
+                  <span className="ml-2 text-green-400">Your turn</span>
+                )}
               </span>
+            ) : (
+              <span>Local Game</span>
             )}
           </div>
         </div>
@@ -125,6 +178,17 @@ function App() {
 
           {/* Side Panel */}
           <div className="flex flex-col gap-4 min-w-[280px]">
+            {/* Connection Status (for multiplayer) */}
+            {isMultiplayerGame && (
+              <ConnectionStatus
+                isConnected={multiplayerGame.gameState.isConnected}
+                isConnecting={multiplayerGame.gameState.isConnecting}
+                isWaitingForOpponent={multiplayerGame.gameState.isWaitingForOpponent}
+                opponentDisconnected={multiplayerGame.gameState.opponentDisconnected}
+                connectionError={multiplayerGame.gameState.connectionError}
+              />
+            )}
+
             {/* Game Info Panel */}
             <GameInfo
               currentTurn={gameState.currentTurn}
@@ -158,6 +222,16 @@ function App() {
       </main>
     </div>
   );
+}
+
+// Utility function to generate a game ID
+function generateGameId(): string {
+  const chars = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  let result = 'game_';
+  for (let i = 0; i < 8; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
+  }
+  return result;
 }
 
 export default App;
