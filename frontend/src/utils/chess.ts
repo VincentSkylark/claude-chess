@@ -1,4 +1,4 @@
-import { Board, Piece, PieceColor, PieceType, Position, Move } from '../types/chess';
+import { Board, Piece, PieceColor, PieceType, Position } from '../types/chess';
 
 // Unicode chess pieces
 const PIECE_SYMBOLS: Record<PieceColor, Record<PieceType, string>> = {
