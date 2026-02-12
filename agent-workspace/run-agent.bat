@@ -41,12 +41,39 @@ goto :usage
 
 :init
 echo [INFO] Running INITIALIZER agent...
-claude --prompt-file "%WORKSPACE%prompts\initializer.md" --max-turns 100
+echo.
+echo ========================================
+echo INSTRUCTIONS FOR CLAUDE CODE:
+echo ========================================
+echo You are the INITIALIZER AGENT for the Chess Game project.
+echo.
+echo Read the initializer prompt at:
+echo   %WORKSPACE%prompts\initializer.md
+echo.
+echo Then execute the instructions in that prompt to set up the project.
+echo ========================================
+echo.
+claude -p "Read and follow all instructions in the file: %WORKSPACE%prompts\initializer.md - Execute all tasks described in that file to initialize this Chess Game project."
 goto :end
 
 :next
 echo [INFO] Running CODING agent for next feature...
-claude --prompt-file "%WORKSPACE%prompts\coding-agent.md" --max-turns 50
+echo.
+echo ========================================
+echo INSTRUCTIONS FOR CLAUDE CODE:
+echo ========================================
+echo You are the CODING AGENT for the Chess Game project.
+echo.
+echo Read the coding agent prompt at:
+echo   %WORKSPACE%prompts\coding-agent.md
+echo.
+echo Read the features list at:
+echo   %WORKSPACE%features.json
+echo.
+echo Pick the next incomplete feature (passes: false) and implement it.
+echo ========================================
+echo.
+claude -p "Read and follow all instructions in: %WORKSPACE%prompts\coding-agent.md - Then read %WORKSPACE%features.json to find the next incomplete feature and implement it. Mark it as passes: true only after thorough testing."
 goto :end
 
 :auto
@@ -55,7 +82,7 @@ echo [INFO] Running in AUTO mode - will iterate through all features
 REM Check if we need to initialize
 if not exist "frontend" (
     echo [WARN] Project not initialized. Running initializer...
-    claude --prompt-file "%WORKSPACE%prompts\initializer.md" --max-turns 100
+    call :run_init
 )
 
 REM Iterate through features
@@ -72,18 +99,24 @@ echo ==========================================
 echo Iteration %ITERATION% - Working on next feature
 echo ==========================================
 
-claude --prompt-file "%WORKSPACE%prompts\coding-agent.md" --max-turns 50
+call :run_next
 
 REM Small pause between iterations
 timeout /t 2 /nobreak >nul
 goto :auto_loop
 
+:run_init
+claude -p "Read and follow all instructions in the file: %WORKSPACE%prompts\initializer.md - Execute all tasks described in that file to initialize this Chess Game project. Create frontend/ and backend/ directories with proper structure."
+exit /b
+
+:run_next
+claude -p "Read and follow all instructions in: %WORKSPACE%prompts\coding-agent.md - Then read %WORKSPACE%features.json to find the next incomplete feature (where passes is false) and implement it fully. Mark it as passes: true only after thorough testing. Commit your changes."
+exit /b
+
 :status
 echo [INFO] Feature Status:
 echo.
 type "%WORKSPACE%features.json"
-echo.
-echo Run: python -c "import json; data=json.load(open('%WORKSPACE%features.json')); [print(f'{\"Y\" if f[\"passes\"] else \"N\"} {f[\"id\"]}: {f[\"description\"][:50]}') for f in data['features']]"
 goto :end
 
 :loop
@@ -92,7 +125,7 @@ echo [WARN] Press Ctrl+C to stop
 
 :loop_iter
 echo [%date% %time%] Working on next feature...
-claude --prompt-file "%WORKSPACE%prompts\coding-agent.md" --max-turns 50
+call :run_next
 timeout /t 5 /nobreak >nul
 goto :loop_iter
 

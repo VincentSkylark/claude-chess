@@ -23,6 +23,18 @@ WORKSPACE="$SCRIPT_DIR"
 
 cd "$PROJECT_ROOT"
 
+# Function to run initializer
+run_init() {
+    echo -e "${BLUE}Running INITIALIZER agent...${NC}"
+    claude -p "Read and follow all instructions in the file: $WORKSPACE/prompts/initializer.md - Execute all tasks described in that file to initialize this Chess Game project. Create frontend/ and backend/ directories with proper structure."
+}
+
+# Function to run next feature
+run_next() {
+    echo -e "${BLUE}Running CODING agent for next feature...${NC}"
+    claude -p "Read and follow all instructions in: $WORKSPACE/prompts/coding-agent.md - Then read $WORKSPACE/features.json to find the next incomplete feature (where passes is false) and implement it fully. Mark it as passes: true only after thorough testing. Commit your changes."
+}
+
 # Function to check if all features are complete
 check_completion() {
     local passes=$(grep -o '"passes": true' "$WORKSPACE/features.json" | wc -l)
@@ -32,8 +44,6 @@ check_completion() {
 
 # Function to get next incomplete feature
 get_next_feature() {
-    # Parse features.json to find the first feature with passes: false
-    # Returns the feature ID
     python3 -c "
 import json
 with open('$WORKSPACE/features.json', 'r') as f:
@@ -45,23 +55,6 @@ for feature in data['features']:
 " 2>/dev/null || echo ""
 }
 
-# Function to run Claude Code with a prompt
-run_claude() {
-    local prompt_file="$1"
-    local max_turns="${2:-50}"
-
-    echo -e "${BLUE}Running Claude Code with: $prompt_file${NC}"
-
-    # Check if claude command exists
-    if command -v claude &> /dev/null; then
-        claude --prompt "$(cat "$prompt_file")" --max-turns "$max_turns"
-    else
-        echo -e "${RED}Claude Code CLI not found. Please install it first.${NC}"
-        echo "Visit: https://github.com/anthropics/claude-code"
-        exit 1
-    fi
-}
-
 # Main execution
 main() {
     local mode="${1:-auto}"
@@ -69,19 +62,11 @@ main() {
 
     case "$mode" in
         init)
-            echo -e "${GREEN}Running INITIALIZER agent...${NC}"
-            run_claude "$WORKSPACE/prompts/initializer.md" 100
+            run_init
             ;;
 
         next)
-            echo -e "${GREEN}Running CODING agent for next feature...${NC}"
-            local next_feature=$(get_next_feature)
-            if [ -z "$next_feature" ]; then
-                echo -e "${GREEN}All features complete!${NC}"
-                exit 0
-            fi
-            echo -e "${BLUE}Next feature to implement: $next_feature${NC}"
-            run_claude "$WORKSPACE/prompts/coding-agent.md" 50
+            run_next
             ;;
 
         auto)
@@ -90,7 +75,7 @@ main() {
             # First, check if we need to initialize
             if [ ! -d "frontend" ] || [ ! -d "backend" ]; then
                 echo -e "${YELLOW}Project not initialized. Running initializer...${NC}"
-                run_claude "$WORKSPACE/prompts/initializer.md" 100
+                run_init
             fi
 
             # Now iterate through features
@@ -114,7 +99,7 @@ main() {
                 echo "Iteration $iteration - Working on: $next_feature"
                 echo "==========================================${NC}"
 
-                run_claude "$WORKSPACE/prompts/coding-agent.md" 50
+                run_next
 
                 # Small pause between iterations
                 sleep 2
@@ -129,7 +114,6 @@ main() {
             local progress=$(check_completion)
             echo "Progress: $progress features complete"
             echo ""
-            echo "Features breakdown:"
             python3 -c "
 import json
 with open('$WORKSPACE/features.json', 'r') as f:
@@ -155,7 +139,7 @@ for f in data['features']:
                 fi
 
                 echo -e "${BLUE}[$(date '+%Y-%m-%d %H:%M:%S')] Working on: $next_feature (Progress: $progress)${NC}"
-                run_claude "$WORKSPACE/prompts/coding-agent.md" 50
+                run_next
 
                 sleep 5
             done
