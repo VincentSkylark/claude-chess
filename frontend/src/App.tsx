@@ -90,8 +90,14 @@ function App() {
     setGameOptions(options || {});
 
     if (mode === 'ai') {
-      // Start AI game with backend
-      await aiGame.startNewGame((options?.difficulty || 2) as AIDifficulty);
+      // Try to start AI game with backend, fall back to local if unavailable
+      try {
+        await aiGame.startNewGame((options?.difficulty || 2) as AIDifficulty);
+      } catch (error) {
+        console.warn('Backend unavailable, using local AI mode:', error);
+        // Fall back to local game mode for AI
+        localGame.startNewGame(mode, (options?.difficulty || 2) as AIDifficulty);
+      }
     } else if (mode === 'multiplayer') {
       // Start multiplayer game via WebSocket
       const gameId = options?.hostIP || generateGameId();
