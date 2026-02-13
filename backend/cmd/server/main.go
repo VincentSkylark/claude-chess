@@ -11,6 +11,25 @@ import (
 	"github.com/gorilla/mux"
 )
 
+// CORS middleware to handle cross-origin requests
+func corsMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Set CORS headers for all responses
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Accept")
+		w.Header().Set("Access-Control-Max-Age", "86400") // 24 hours
+
+		// Handle preflight OPTIONS request
+		if r.Method == "OPTIONS" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
 func main() {
 	// Initialize database
 	db, err := storage.InitDB("./chess.db")
@@ -26,15 +45,18 @@ func main() {
 	hub := multiplayer.NewHub()
 	go hub.Run()
 
-	// Setup router
+	// Setup router with CORS middleware
 	r := mux.NewRouter()
+
+	// Apply CORS middleware first
+	r.Use(corsMiddleware)
 
 	// API routes - matching specification /api/games/:id
 	api := r.PathPrefix("/api").Subrouter()
-	api.HandleFunc("/games", gameManager.NewGame).Methods("POST")
-	api.HandleFunc("/games/{id}", gameManager.GetGame).Methods("GET")
-	api.HandleFunc("/games/{id}/move", gameManager.MakeMove).Methods("POST")
-	api.HandleFunc("/games/{id}/undo", gameManager.UndoMove).Methods("POST")
+	api.HandleFunc("/games", gameManager.NewGame).Methods("POST", "OPTIONS")
+	api.HandleFunc("/games/{id}", gameManager.GetGame).Methods("GET", "OPTIONS")
+	api.HandleFunc("/games/{id}/move", gameManager.MakeMove).Methods("POST", "OPTIONS")
+	api.HandleFunc("/games/{id}/undo", gameManager.UndoMove).Methods("POST", "OPTIONS")
 
 	// WebSocket endpoint for multiplayer
 	r.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -47,20 +69,6 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		w.Write([]byte(`{"status":"ok"}`))
 	}).Methods("GET")
-
-	// CORS middleware
-	r.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Access-Control-Allow-Origin", "*")
-			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-			if r.Method == "OPTIONS" {
-				w.WriteHeader(http.StatusOK)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	})
 
 	log.Println("Server starting on :8080")
 	log.Fatal(http.ListenAndServe(":8080", r))
