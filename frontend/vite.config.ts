@@ -17,4 +17,17 @@ export default defineConfig({
       },
     },
   },
+  build: {
+    // Production build configuration
+    outDir: 'dist',
+    sourcemap: false,
+    minify: 'esbuild',
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor: ['react', 'react-dom'],
+        },
+      },
+    },
+  },
 })

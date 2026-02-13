@@ -1,0 +1,47 @@
+# Git
+.git
+.gitignore
+
+# Node modules
+frontend/node_modules
+
+# Build artifacts
+frontend/dist
+backend/chess-server
+dist/
+
+# Development files
+*.log
+.env
+.env.local
+.env.*.local
+
+# IDE
+.idea
+.vscode
+*.swp
+*.swo
+
+# Python venv
+.venv
+venv
+__pycache__
+
+# Agent workspace (not needed in production)
+agent-workspace/
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+
+# Documentation
+*.md
+!README.md
+
+# Test files
+**/*_test.go
+**/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+**/*.spec.tsx
