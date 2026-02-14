@@ -29,9 +29,10 @@ func NewManager(db *sql.DB) *Manager {
 
 // GameRequest represents a request to create or modify a game
 type GameRequest struct {
-	Mode       string `json:"mode"`       // "ai" or "multiplayer"
-	Difficulty int    `json:"difficulty"` // 1, 2, or 3 for AI mode
-	PlayerIP   string `json:"playerIp"`   // For multiplayer
+	Mode        string `json:"mode"`        // "ai" or "multiplayer"
+	Difficulty  int    `json:"difficulty"`  // 1, 2, or 3 for AI mode
+	PlayerIP    string `json:"playerIp"`    // For multiplayer
+	PlayerSide  string `json:"playerSide"`  // "white" or "black" - the side the human player controls
 }
 
 // MoveRequest represents a move request
@@ -60,7 +61,16 @@ func (m *Manager) NewGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	gameID := m.engine.NewGame(req.Mode, req.Difficulty)
+	// Validate and default playerSide
+	if req.PlayerSide != "" && req.PlayerSide != "white" && req.PlayerSide != "black" {
+		http.Error(w, "Invalid playerSide. Must be 'white' or 'black'", http.StatusBadRequest)
+		return
+	}
+	if req.PlayerSide == "" {
+		req.PlayerSide = "white"
+	}
+
+	gameID := m.engine.NewGame(req.Mode, req.Difficulty, req.PlayerSide)
 
 	// Save to database
 	initialFEN := "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
@@ -71,21 +81,44 @@ func (m *Manager) NewGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Add players
+	// Add players - player is on their chosen side, AI is on the opposite side
 	if req.Mode == "ai" {
-		storage.AddPlayer(m.db, gameID, "white", "", false)
-		storage.AddPlayer(m.db, gameID, "black", "", true)
+		storage.AddPlayer(m.db, gameID, req.PlayerSide, "", false)
+		// AI plays the opposite side
+		aiSide := "black"
+		if req.PlayerSide == "black" {
+			aiSide = "white"
+		}
+		storage.AddPlayer(m.db, gameID, aiSide, "", true)
+	}
+
+	// If player picked black in AI mode, AI (white) moves first
+	var aiMove *engine.Move
+	if req.Mode == "ai" && req.PlayerSide == "black" {
+		aiMove = m.engine.MakeInitialAIMove(gameID)
 	}
 
 	response := map[string]interface{}{
-		"gameId": gameID,
-		"board":  m.engine.GetBoard(gameID),
-		"turn":   "white",
-		"mode":   req.Mode,
+		"gameId":     gameID,
+		"board":      m.engine.GetBoard(gameID),
+		"turn":       "white",
+		"mode":       req.Mode,
+		"playerSide": req.PlayerSide,
 	}
 
 	if req.Mode == "ai" {
 		response["difficulty"] = req.Difficulty
+	}
+
+	// Include AI move if it was made
+	if aiMove != nil {
+		response["aiMove"] = aiMove
+		state := m.engine.GetGameState(gameID)
+		if state != nil {
+			response["board"] = state.Board
+			response["turn"] = state.Turn
+			response["moveHistory"] = state.MoveHistory
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")

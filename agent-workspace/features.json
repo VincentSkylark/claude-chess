@@ -214,6 +214,19 @@
       "priority": "low",
       "passes": true,
       "notes": "Implemented complete build and deployment configuration: Vite production build configured with code splitting (vendor chunk for React), esbuild minification, sourcemap disabled. Build scripts created for both Windows (build.bat) and Linux/macOS (build.sh) that compile frontend and backend to dist/ folder. Docker multi-stage build created (Dockerfile) with separate stages for frontend and backend, using Alpine Linux for minimal image size. Docker Compose configuration with health checks and persistent volume for database. Comprehensive README.md with Quick Start guide, API documentation, Docker deployment instructions, and project structure overview. All builds verified working."
+    },{
+      "id": "F015",
+      "category": "deployment",
+      "description": "Allow user to pick side at the beginning of the game",
+      "steps": [
+        "update backend to recorder player side",
+        "when play vs ai, ai should play the side that player is not picked",
+        "update frontend to let player pick side before starting the vs ai game",
+        "white is still moving first"
+      ],
+      "priority": "medium",
+      "passes": true,
+      "notes": "Implemented complete side selection feature: Backend updated with PlayerSide field in GameState and GameRequest. AI plays opposite side to player. When player picks black, AI (white) makes the first move automatically. Frontend Menu has side selection UI with White/Black options. Board flips when player is black. useAIGame hook handles playerColor and initial AI move. Tested via API: player=white works normally, player=black shows AI making first move and correct turn management."
     }
   ],
   "schema_version": "1.0"

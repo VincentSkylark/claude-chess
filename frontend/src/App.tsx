@@ -66,6 +66,9 @@ function App() {
     return getGameState().board;
   };
 
+  // Check if board should be flipped (when player is black)
+  const shouldFlipBoard = isOnlineGame && aiGame.gameState.playerColor === 'black';
+
   const gameState = getGameState();
   const board = getBoard();
   const validMoves = getValidMoves();
@@ -92,7 +95,10 @@ function App() {
     if (mode === 'ai') {
       // Try to start AI game with backend, fall back to local if unavailable
       try {
-        await aiGame.startNewGame((options?.difficulty || 2) as AIDifficulty);
+        await aiGame.startNewGame(
+          (options?.difficulty || 2) as AIDifficulty,
+          options?.playerColor || 'white'
+        );
       } catch (error) {
         console.warn('Backend unavailable, using local AI mode:', error);
         // Fall back to local game mode for AI
@@ -141,6 +147,15 @@ function App() {
       localGame.returnToCurrentPosition();
     }
   }, [isLocalGame, localGame]);
+
+  const handleSelectSquare = useCallback((position: Position | null) => {
+    if (isOnlineGame) {
+      aiGame.selectSquareDirect(position);
+    } else if (isLocalGame) {
+      localGame.selectSquareDirect(position);
+    }
+    // Multiplayer games handle selection internally
+  }, [isOnlineGame, isLocalGame, aiGame, localGame]);
 
   if (showMenu) {
     return <Menu onStartGame={handleStartGame} />;
@@ -192,7 +207,7 @@ function App() {
           <div className="text-sm text-gray-400 capitalize">
             {isAIGame ? (
               <span>
-                vs AI (Level {gameOptions.difficulty || 2})
+                vs AI (Level {gameOptions.difficulty || 2}) - Playing as {gameOptions.playerColor || 'white'}
                 {isOnlineGame && aiGame.gameState.isAIThinking && (
                   <span className="ml-2 text-blue-400 animate-pulse">Thinking...</span>
                 )}
@@ -229,7 +244,9 @@ function App() {
               lastMove={lastMove}
               kingInCheck={kingInCheck}
               onMove={handleMove}
+              onSelect={handleSelectSquare}
               disabled={isDisabled}
+              flipped={shouldFlipBoard}
             />
           </div>
 

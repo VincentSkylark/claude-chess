@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import { Board as BoardType, Position } from '../../types/chess';
 import { Square } from './Square';
 import { positionToAlgebraic } from '../../utils/chess';
@@ -10,6 +10,7 @@ interface BoardProps {
   lastMove: { from: Position; to: Position } | null;
   kingInCheck: Position | null;
   onMove: (from: Position, to: Position, promotion?: 'queen' | 'rook' | 'bishop' | 'knight') => void;
+  onSelect?: (position: Position | null) => void;
   disabled?: boolean;
   flipped?: boolean;
 }
@@ -21,11 +22,18 @@ export function Board({
   lastMove,
   kingInCheck,
   onMove,
+  onSelect,
   disabled = false,
   flipped = false,
 }: BoardProps) {
   const [selectedPosition, setSelectedPosition] = useState<Position | null>(null);
   const [draggedFrom, setDraggedFrom] = useState<Position | null>(null);
+
+  // Clear selection when board/turn changes (e.g., after AI move)
+  useEffect(() => {
+    setSelectedPosition(null);
+    setDraggedFrom(null);
+  }, [board, currentTurn]);
 
   const isPositionEqual = (pos1: Position, pos2: Position): boolean => {
     return pos1.row === pos2.row && pos1.col === pos2.col;
@@ -56,21 +64,25 @@ export function Board({
         // Valid move target - make the move
         onMove(selectedPosition, position);
         setSelectedPosition(null);
+        onSelect?.(null);
       } else if (piece && piece.color === currentTurn) {
         // Select a different piece of the same color
         setSelectedPosition(position);
+        onSelect?.(position);
       } else {
         // Invalid click - deselect
         setSelectedPosition(null);
+        onSelect?.(null);
       }
     } else {
       // No piece selected
       if (piece && piece.color === currentTurn) {
         // Select this piece
         setSelectedPosition(position);
+        onSelect?.(position);
       }
     }
-  }, [board, currentTurn, selectedPosition, validMoves, onMove, disabled]);
+  }, [board, currentTurn, selectedPosition, validMoves, onMove, onSelect, disabled]);
 
   const handleDragStart = useCallback((position: Position, e: React.DragEvent) => {
     if (disabled) return;
@@ -103,7 +115,7 @@ export function Board({
 
   // Generate board squares
   const renderBoard = () => {
-    const rows = flipped ? [0, 1, 2, 3, 4, 5, 6, 7] : [0, 1, 2, 3, 4, 5, 6, 7];
+    const rows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
     const cols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
     return rows.map(row => (

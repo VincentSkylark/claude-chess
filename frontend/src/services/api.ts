@@ -6,14 +6,18 @@ export interface CreateGameRequest {
   mode: 'ai' | 'multiplayer';
   difficulty?: 1 | 2 | 3;
   playerIp?: string;
+  playerSide?: 'white' | 'black';
 }
 
 export interface CreateGameResponse {
   gameId: string;
-  board: string[][]; // FEN-based board from backend
+  board: (BackendPiece | string)[][]; // Board from backend (Piece objects or strings)
   turn: 'white' | 'black';
   mode: string;
   difficulty?: number;
+  playerSide?: 'white' | 'black';
+  aiMove?: MoveInfo; // Initial AI move when player picks black
+  moveHistory?: MoveInfo[];
 }
 
 export interface MoveRequest {
@@ -29,7 +33,7 @@ export interface MoveInfo {
 }
 
 export interface MakeMoveResponse {
-  board: string[][];
+  board: (BackendPiece | string)[][]; // Board from backend (Piece objects or strings)
   turn: 'white' | 'black';
   fenAfterMove: string;
   fenAfterPlayerMove: string;
@@ -37,7 +41,7 @@ export interface MakeMoveResponse {
   playerMove: MoveInfo | null;
   aiMove: MoveInfo | null;
   moveHistory: MoveInfo[];
-  capturedPieces: {
+  captured: {
     white: string[];
     black: string[];
   };
@@ -48,11 +52,11 @@ export interface MakeMoveResponse {
 }
 
 export interface UndoMoveResponse {
-  board: string[][];
+  board: (BackendPiece | string)[][]; // Board from backend (Piece objects or strings)
   turn: 'white' | 'black';
   currentFEN: string;
   moveHistory: MoveInfo[];
-  capturedPieces: {
+  captured: {
     white: string[];
     black: string[];
   };
@@ -64,11 +68,11 @@ export interface UndoMoveResponse {
 
 export interface GameStateResponse {
   gameId: string;
-  board: string[][];
+  board: (BackendPiece | string)[][]; // Board from backend (Piece objects or strings)
   turn: 'white' | 'black';
   fen: string;
   moveHistory: MoveInfo[];
-  capturedPieces: {
+  captured: {
     white: string[];
     black: string[];
   };
@@ -133,10 +137,11 @@ export function parseFEN(fen: string): Board {
   return board;
 }
 
-// Parse backend board format (array of FEN rows) to Board
-export function parseBackendBoard(backendBoard: string[][]): Board {
+// Parse backend board format (array of Piece objects or strings) to Board
+export function parseBackendBoard(backendBoard: (BackendPiece | string)[][]): Board {
   const board: Board = Array(8).fill(null).map(() => Array(8).fill(null));
 
+  // Handle string format (e.g., "R", "N", ".")
   const pieceMap: Record<string, { type: PieceType; color: PieceColor }> = {
     'K': { type: 'king', color: 'white' },
     'Q': { type: 'queen', color: 'white' },
@@ -154,17 +159,40 @@ export function parseBackendBoard(backendBoard: string[][]): Board {
 
   for (let row = 0; row < 8; row++) {
     for (let col = 0; col < 8; col++) {
-      const char = backendBoard[row]?.[col];
-      if (char && char !== '.') {
-        const piece = pieceMap[char];
-        if (piece) {
-          board[row][col] = piece;
+      const cell = backendBoard[row]?.[col];
+      if (!cell) continue;
+
+      // Handle string format (".", "R", etc.)
+      if (typeof cell === 'string') {
+        if (cell !== '.') {
+          const piece = pieceMap[cell];
+          if (piece) {
+            board[row][col] = piece;
+          }
         }
+      }
+      // Handle object format ({type: "rook", color: "white"})
+      else if (typeof cell === 'object' && cell !== null) {
+        const piece = cell as BackendPiece;
+        // Check for valid piece (type and color must be non-empty strings)
+        if (piece.type && piece.color && piece.type !== '' && piece.color !== '') {
+          board[row][col] = {
+            type: piece.type as PieceType,
+            color: piece.color as PieceColor,
+          };
+        }
+        // Otherwise it's an empty square (type: "", color: "")
       }
     }
   }
 
   return board;
+}
+
+// Backend piece format
+interface BackendPiece {
+  type: string;
+  color: string;
 }
 
 // API functions

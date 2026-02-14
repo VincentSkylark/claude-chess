@@ -19,6 +19,7 @@ type MenuView = 'main' | 'ai' | 'multiplayer';
 export function Menu({ onStartGame }: MenuProps) {
   const [view, setView] = useState<MenuView>('main');
   const [selectedDifficulty, setSelectedDifficulty] = useState<AIDifficulty>(2);
+  const [selectedColor, setSelectedColor] = useState<PieceColor>('white');
   const [connectIP, setConnectIP] = useState('');
   const [hostIP, setHostIP] = useState<string>('');
   const [ipError, setIpError] = useState('');
@@ -63,7 +64,7 @@ export function Menu({ onStartGame }: MenuProps) {
   };
 
   const handleStartAIGame = () => {
-    onStartGame('ai', { difficulty: selectedDifficulty });
+    onStartGame('ai', { difficulty: selectedDifficulty, playerColor: selectedColor });
   };
 
   const handleConnectToGame = () => {
@@ -147,10 +148,42 @@ export function Menu({ onStartGame }: MenuProps) {
       </button>
 
       <h2 className="text-2xl font-bold mb-2">Play vs AI</h2>
-      <p className="text-gray-400 mb-6">Choose your difficulty level</p>
+      <p className="text-gray-400 mb-6">Choose your settings</p>
+
+      {/* Side Selection */}
+      <div className="mb-6">
+        <h3 className="text-sm font-semibold text-gray-300 mb-3 uppercase tracking-wider">Play as</h3>
+        <div className="flex gap-3">
+          <button
+            onClick={() => setSelectedColor('white')}
+            className={`flex-1 p-4 rounded-lg border-2 transition flex flex-col items-center gap-2
+              ${selectedColor === 'white'
+                ? 'border-white bg-white/20'
+                : 'border-gray-700 hover:border-gray-600'
+              }`}
+          >
+            <span className="text-3xl">♔</span>
+            <span className="font-semibold">White</span>
+            <span className="text-xs text-gray-400">Move first</span>
+          </button>
+          <button
+            onClick={() => setSelectedColor('black')}
+            className={`flex-1 p-4 rounded-lg border-2 transition flex flex-col items-center gap-2
+              ${selectedColor === 'black'
+                ? 'border-gray-400 bg-gray-600/40'
+                : 'border-gray-700 hover:border-gray-600'
+              }`}
+          >
+            <span className="text-3xl">♚</span>
+            <span className="font-semibold">Black</span>
+            <span className="text-xs text-gray-400">AI moves first</span>
+          </button>
+        </div>
+      </div>
 
       {/* Difficulty Selector */}
       <div className="mb-6">
+        <h3 className="text-sm font-semibold text-gray-300 mb-3 uppercase tracking-wider">Difficulty</h3>
         <div className="flex flex-col gap-3">
           {[
             { level: 1 as AIDifficulty, name: 'Beginner', desc: 'Depth 2 - Perfect for learning', color: 'green' },

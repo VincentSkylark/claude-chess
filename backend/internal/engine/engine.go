@@ -20,6 +20,7 @@ type GameState struct {
 	ID           string       `json:"id"`
 	Mode         string       `json:"mode"`
 	Difficulty   int          `json:"difficulty"`
+	PlayerSide   string       `json:"playerSide"`   // "white" or "black" - the side the human player controls
 	Board        [][]Piece    `json:"board"`
 	Turn         string       `json:"turn"`
 	MoveHistory  []Move       `json:"moveHistory"`
@@ -73,15 +74,21 @@ func NewEngine() *Engine {
 }
 
 // NewGame creates a new game and returns its ID
-func (e *Engine) NewGame(mode string, difficulty int) string {
+func (e *Engine) NewGame(mode string, difficulty int, playerSide string) string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+
+	// Default playerSide to "white" if not specified
+	if playerSide == "" {
+		playerSide = "white"
+	}
 
 	id := generateGameID()
 	game := &GameState{
 		ID:          id,
 		Mode:        mode,
 		Difficulty:  difficulty,
+		PlayerSide:  playerSide,
 		Board:       createInitialBoard(),
 		Turn:        "white",
 		MoveHistory: []Move{},
@@ -126,11 +133,38 @@ func (e *Engine) GetGameState(gameID string) *GameState {
 	return nil
 }
 
+// MakeInitialAIMove makes the first AI move if the AI plays white (player picked black)
+// Returns nil if no move was made (player plays white or game not found)
+func (e *Engine) MakeInitialAIMove(gameID string) *Move {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	game, ok := e.games[gameID]
+	if !ok {
+		return nil
+	}
+
+	// Only make initial AI move if player chose black (AI plays white)
+	if game.PlayerSide != "black" {
+		return nil
+	}
+
+	// Only make initial move if no moves have been made
+	if len(game.MoveHistory) > 0 {
+		return nil
+	}
+
+	// Make AI move (AI is white)
+	aiMove := e.makeAIMove(game)
+	return aiMove
+}
+
 // MakeMoveResult is the result of making a move
 type MakeMoveResult struct {
 	Board              [][]Piece `json:"board"`
 	Turn               string    `json:"turn"`
 	MoveHistory        []Move    `json:"moveHistory"`
+	Captured           Captured  `json:"captured"`
 	IsCheck            bool      `json:"isCheck"`
 	IsCheckmate        bool      `json:"isCheckmate"`
 	IsStalemate        bool      `json:"isStalemate"`
@@ -141,6 +175,7 @@ type MakeMoveResult struct {
 	FENBeforeMove      string    `json:"fenBeforeMove"`
 	FENAfterPlayerMove string    `json:"fenAfterPlayerMove"`
 	FENAfterMove       string    `json:"fenAfterMove"`
+	Debug              string    `json:"debug,omitempty"`
 }
 
 // GetFEN returns the FEN string for a game state
@@ -179,6 +214,7 @@ func (e *Engine) MakeMove(gameID, from, to, promotion string) (*MakeMoveResult, 
 		Board:              game.Board,
 		Turn:               game.Turn,
 		MoveHistory:        game.MoveHistory,
+		Captured:           game.Captured,
 		IsCheck:            game.IsCheck,
 		IsCheckmate:        game.IsCheckmate,
 		IsStalemate:        game.IsStalemate,
@@ -190,21 +226,36 @@ func (e *Engine) MakeMove(gameID, from, to, promotion string) (*MakeMoveResult, 
 		FENAfterMove:       fenAfterPlayerMove, // Initially same as player move
 	}
 
-	// If AI mode, make AI move
+	// If AI mode, make AI move (after player move, it's now AI's turn)
 	if game.Mode == "ai" && !game.IsCheckmate && !game.IsStalemate && !game.IsDraw {
-		aiMove := e.makeAIMove(game)
-		if aiMove != nil {
-			result.AIMove = aiMove
-			result.Turn = game.Turn
-			result.IsCheck = game.IsCheck
-			result.IsCheckmate = game.IsCheckmate
-			result.IsStalemate = game.IsStalemate
-			result.IsDraw = game.IsDraw
-			result.Winner = game.Winner
-			// Update MoveHistory to include AI move
-			result.MoveHistory = game.MoveHistory
-			// Update FEN after AI move
-			result.FENAfterMove = stateToFEN(game)
+		// Determine AI side based on playerSide
+		aiSide := "black"
+		if game.PlayerSide == "black" {
+			aiSide = "white"
+		}
+		// Only make AI move if it's AI's turn
+		if game.Turn == aiSide {
+			// DEBUG: Store turn before AI move
+			turnBeforeAI := game.Turn
+			aiMove := e.makeAIMove(game)
+			if aiMove != nil {
+				result.AIMove = aiMove
+				result.Board = game.Board
+				result.Turn = game.Turn
+				result.IsCheck = game.IsCheck
+				result.IsCheckmate = game.IsCheckmate
+				result.IsStalemate = game.IsStalemate
+				result.IsDraw = game.IsDraw
+				result.Winner = game.Winner
+				// Update MoveHistory to include AI move
+				result.MoveHistory = game.MoveHistory
+				// Update Captured to include AI captures
+				result.Captured = game.Captured
+				// Update FEN after AI move
+				result.FENAfterMove = stateToFEN(game)
+				// DEBUG
+				result.Debug = fmt.Sprintf("AI called with turn=%s, move from %s to %s", turnBeforeAI, aiMove.From, aiMove.To)
+			}
 		}
 	}
 
@@ -311,10 +362,11 @@ func (e *Engine) rebuildGameState(game *GameState) {
 // This is used when replaying moves to rebuild game state
 func (e *Engine) applyMoveWithStateTracking(game *GameState, from, to, promotion string) {
 	// Convert algebraic to indices
+	// Board: row 0 = rank 8, row 7 = rank 1
 	fromCol := int(from[0] - 'a')
-	fromRow := int(from[1] - '1')
+	fromRow := int('8' - from[1])
 	toCol := int(to[0] - 'a')
-	toRow := int(to[1] - '1')
+	toRow := int('8' - to[1])
 
 	piece := game.Board[fromRow][fromCol]
 
@@ -417,10 +469,11 @@ func (e *Engine) applyMoveWithStateTracking(game *GameState, from, to, promotion
 
 func (e *Engine) validateAndApplyMove(game *GameState, from, to, promotion string) error {
 	// Convert algebraic to indices
+	// Board: row 0 = rank 8, row 7 = rank 1
 	fromCol := int(from[0] - 'a')
-	fromRow := int(from[1] - '1')
+	fromRow := int('8' - from[1])
 	toCol := int(to[0] - 'a')
-	toRow := int(to[1] - '1')
+	toRow := int('8' - to[1])
 
 	// Validate move is pseudo-legal
 	if !e.isPseudoLegalMove(game, fromRow, fromCol, toRow, toCol) {
@@ -438,10 +491,12 @@ func (e *Engine) validateAndApplyMove(game *GameState, from, to, promotion strin
 
 func (e *Engine) applyMove(game *GameState, from, to, promotion string) {
 	// Convert algebraic to indices
+	// Board: row 0 = rank 8, row 7 = rank 1
+	// Algebraic: '1' = rank 1 = row 7, '8' = rank 8 = row 0
 	fromCol := int(from[0] - 'a')
-	fromRow := int(from[1] - '1')
+	fromRow := int('8' - from[1])
 	toCol := int(to[0] - 'a')
-	toRow := int(to[1] - '1')
+	toRow := int('8' - to[1])
 
 	// Get piece
 	piece := game.Board[fromRow][fromCol]
@@ -488,6 +543,10 @@ func (e *Engine) makeAIMove(game *GameState) *Move {
 	depth := getDepthForDifficulty(game.Difficulty)
 	// Convert board to uci.Piece format
 	uciBoard := convertToUCIBoard(game.Board)
+
+	// DEBUG: Log what we're passing to the AI
+	// fmt.Printf("makeAIMove: game.Turn=%s, depth=%d\n", game.Turn, depth)
+
 	moveStr := e.uci.GetBestMove(uciBoard, game.Turn, depth)
 
 	if moveStr == "" {
@@ -952,8 +1011,9 @@ func sign(x int) int {
 func stateToFEN(state *GameState) string {
 	var fen strings.Builder
 
-	// Piece placement
-	for row := 7; row >= 0; row-- {
+	// Piece placement (from rank 8 to rank 1)
+	// Board: row 0 = rank 8, row 7 = rank 1
+	for row := 0; row < 8; row++ {
 		empty := 0
 		for col := 0; col < 8; col++ {
 			piece := state.Board[row][col]
@@ -970,7 +1030,7 @@ func stateToFEN(state *GameState) string {
 		if empty > 0 {
 			fen.WriteString(fmt.Sprintf("%d", empty))
 		}
-		if row > 0 {
+		if row < 7 {
 			fen.WriteString("/")
 		}
 	}

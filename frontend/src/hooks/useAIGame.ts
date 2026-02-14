@@ -32,6 +32,7 @@ interface AIGameState {
   isStalemate: boolean;
   isDraw: boolean;
   difficulty: AIDifficulty;
+  playerColor: PieceColor;
   isAIThinking: boolean;
   isInitialized: boolean;
   lastAIMove: { from: Position; to: Position } | null;
@@ -46,7 +47,7 @@ interface UseAIGameReturn {
   selectSquare: (position: Position) => void;
   makeMove: (from: Position, to: Position, promotion?: PieceType) => Promise<boolean>;
   undoMove: () => Promise<void>;
-  startNewGame: (difficulty: AIDifficulty) => Promise<void>;
+  startNewGame: (difficulty: AIDifficulty, playerColor?: PieceColor) => Promise<void>;
   selectSquareDirect: (position: Position | null) => void;
 }
 
@@ -70,10 +71,26 @@ function parsePieceString(pieceStr: string): Piece | null {
   return type ? { type, color } : null;
 }
 
-// Convert captured pieces from backend format
-function parseCapturedPieces(pieces: string[]): Piece[] {
+// Backend captured piece format (object or string)
+type BackendCapturedPiece = { type: string; color: string } | string;
+
+// Convert captured pieces from backend format (handles both object and string formats)
+function parseCapturedPieces(pieces: BackendCapturedPiece[]): Piece[] {
   return pieces
-    .map(p => parsePieceString(p))
+    .map(p => {
+      // Handle object format { type: "knight", color: "white" }
+      if (typeof p === 'object' && p !== null) {
+        if (p.type && p.color) {
+          return { type: p.type as PieceType, color: p.color as PieceColor };
+        }
+        return null;
+      }
+      // Handle string format "P", "p", etc.
+      if (typeof p === 'string') {
+        return parsePieceString(p);
+      }
+      return null;
+    })
     .filter((p): p is Piece => p !== null);
 }
 
@@ -245,6 +262,7 @@ export function useAIGame(): UseAIGameReturn {
     isStalemate: false,
     isDraw: false,
     difficulty: 2,
+    playerColor: 'white',
     isAIThinking: false,
     isInitialized: false,
     lastAIMove: null,
@@ -290,6 +308,9 @@ export function useAIGame(): UseAIGameReturn {
   const selectSquare = useCallback((position: Position) => {
     if (gameState.isAIThinking || gameState.isCheckmate || gameState.isStalemate) return;
 
+    // Only allow player to move on their turn
+    if (gameState.currentTurn !== gameState.playerColor) return;
+
     const piece = gameState.board[position.row][position.col];
 
     if (selectedSquare) {
@@ -320,6 +341,9 @@ export function useAIGame(): UseAIGameReturn {
     promotion?: PieceType
   ): Promise<boolean> => {
     if (!gameState.gameId || gameState.isAIThinking) return false;
+
+    // Only allow player to move on their turn
+    if (gameState.currentTurn !== gameState.playerColor) return false;
 
     const piece = gameState.board[from.row][from.col];
     if (!piece || piece.color !== gameState.currentTurn) return false;
@@ -357,8 +381,8 @@ export function useAIGame(): UseAIGameReturn {
         currentTurn: response.turn,
         moveHistory: newMoveHistory,
         capturedPieces: {
-          white: parseCapturedPieces(response.capturedPieces.white),
-          black: parseCapturedPieces(response.capturedPieces.black),
+          white: parseCapturedPieces(response.captured?.white || []),
+          black: parseCapturedPieces(response.captured?.black || []),
         },
         isCheck: response.isCheck,
         isCheckmate: response.isCheckmate,
@@ -405,8 +429,8 @@ export function useAIGame(): UseAIGameReturn {
         currentTurn: response.turn,
         moveHistory: newMoveHistory,
         capturedPieces: {
-          white: parseCapturedPieces(response.capturedPieces.white),
-          black: parseCapturedPieces(response.capturedPieces.black),
+          white: parseCapturedPieces(response.captured?.white || []),
+          black: parseCapturedPieces(response.captured?.black || []),
         },
         isCheck: response.isCheck,
         isCheckmate: response.isCheckmate,
@@ -429,34 +453,55 @@ export function useAIGame(): UseAIGameReturn {
     }
   }, [gameState.gameId, gameState.moveHistory.length]);
 
-  const startNewGame = useCallback(async (difficulty: AIDifficulty): Promise<void> => {
+  const startNewGame = useCallback(async (difficulty: AIDifficulty, playerColor: PieceColor = 'white'): Promise<void> => {
     try {
       const response = await createGame({
         mode: 'ai',
         difficulty,
+        playerSide: playerColor,
       });
 
       const newBoard = parseBackendBoard(response.board);
 
+      // Check if AI made an initial move (when player picks black)
+      let aiMovePos: { from: Position; to: Position } | null = null;
+      let moveHistory: Move[] = [];
+      if (response.aiMove) {
+        aiMovePos = {
+          from: algebraicToPosition(response.aiMove.from),
+          to: algebraicToPosition(response.aiMove.to),
+        };
+        if (response.moveHistory) {
+          moveHistory = parseMoveHistory(response.moveHistory);
+        }
+      }
+
       setGameState({
         gameId: response.gameId,
         board: newBoard,
-        currentTurn: 'white',
-        moveHistory: [],
+        currentTurn: response.turn || 'white',
+        moveHistory,
         capturedPieces: { white: [], black: [] },
         isCheck: false,
         isCheckmate: false,
         isStalemate: false,
         isDraw: false,
         difficulty,
+        playerColor,
         isAIThinking: false,
         isInitialized: true,
-        lastAIMove: null,
+        lastAIMove: aiMovePos,
       });
+
+      // Set last move highlight for AI's initial move
+      if (aiMovePos) {
+        setLastMove(aiMovePos);
+      } else {
+        setLastMove(null);
+      }
 
       setSelectedSquare(null);
       setValidMoves([]);
-      setLastMove(null);
     } catch (error) {
       console.error('Failed to start new game:', error);
       // Fallback to local game
@@ -471,6 +516,7 @@ export function useAIGame(): UseAIGameReturn {
         isStalemate: false,
         isDraw: false,
         difficulty,
+        playerColor,
         isAIThinking: false,
         isInitialized: false,
         lastAIMove: null,
