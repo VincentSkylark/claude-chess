@@ -626,6 +626,27 @@ func convertToUCIBoard(board [][]Piece) [][]uci.Piece {
 
 // updateGameState checks and updates game state (check, checkmate, stalemate, draw)
 func (e *Engine) updateGameState(game *GameState) {
+	// Check if either king has been captured
+	whiteKingPos := e.findKing(game.Board, "white")
+	blackKingPos := e.findKing(game.Board, "black")
+
+	// If a king is captured, end the game immediately
+	if whiteKingPos == nil && blackKingPos != nil {
+		game.IsCheckmate = true
+		game.Winner = "black"
+		return
+	}
+	if whiteKingPos != nil && blackKingPos == nil {
+		game.IsCheckmate = true
+		game.Winner = "white"
+		return
+	}
+	// If both kings are missing (shouldn't happen), treat as draw
+	if whiteKingPos == nil && blackKingPos == nil {
+		game.IsStalemate = true
+		return
+	}
+
 	// First check if current player's king is in check
 	game.IsCheck = e.isKingInCheck(game, game.Turn)
 

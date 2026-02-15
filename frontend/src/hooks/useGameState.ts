@@ -297,6 +297,7 @@ export interface UseGameStateReturn {
   viewingMoveIndex: number | null;
   viewingBoard: Board | null;
   selectSquare: (position: Position) => void;
+  selectSquareDirect: (position: Position | null) => void;
   makeMove: (from: Position, to: Position, promotion?: PieceType) => boolean;
   undoMove: () => void;
   startNewGame: (mode: GameMode, difficulty?: AIDifficulty) => void;
@@ -344,6 +345,36 @@ export function useGameState(): UseGameStateReturn {
 
   // Check for checkmate/stalemate after each move
   useEffect(() => {
+    // Check if either king has been captured
+    const whiteKingExists = findKing(gameState.board, 'white') !== null;
+    const blackKingExists = findKing(gameState.board, 'black') !== null;
+
+    // If a king is captured, end the game
+    if (!whiteKingExists && blackKingExists) {
+      setGameState(prev => ({
+        ...prev,
+        isCheckmate: true,
+        winner: 'black',
+      }));
+      return;
+    }
+    if (whiteKingExists && !blackKingExists) {
+      setGameState(prev => ({
+        ...prev,
+        isCheckmate: true,
+        winner: 'white',
+      }));
+      return;
+    }
+    // If both kings are missing (shouldn't happen), treat as draw
+    if (!whiteKingExists && !blackKingExists) {
+      setGameState(prev => ({
+        ...prev,
+        isStalemate: true,
+      }));
+      return;
+    }
+
     const check = isInCheck(gameState.board, gameState.currentTurn);
     const hasMovesLeft = hasLegalMoves(gameState.board, gameState.currentTurn);
 
@@ -374,6 +405,10 @@ export function useGameState(): UseGameStateReturn {
       setSelectedSquare(null);
     }
   }, [gameState.board, gameState.currentTurn, selectedSquare, validMoves]);
+
+  const selectSquareDirect = useCallback((position: Position | null) => {
+    setSelectedSquare(position);
+  }, []);
 
   const makeMove = useCallback((
     from: Position,
@@ -566,6 +601,7 @@ export function useGameState(): UseGameStateReturn {
     viewingMoveIndex,
     viewingBoard,
     selectSquare,
+    selectSquareDirect,
     makeMove,
     undoMove,
     startNewGame,

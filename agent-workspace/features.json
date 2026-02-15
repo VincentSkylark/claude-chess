@@ -227,6 +227,18 @@
       "priority": "medium",
       "passes": true,
       "notes": "Implemented complete side selection feature: Backend updated with PlayerSide field in GameState and GameRequest. AI plays opposite side to player. When player picks black, AI (white) makes the first move automatically. Frontend Menu has side selection UI with White/Black options. Board flips when player is black. useAIGame hook handles playerColor and initial AI move. Tested via API: player=white works normally, player=black shows AI making first move and correct turn management."
+    },
+    {
+      "id": "F016",
+      "category": "bug",
+      "description": "End game when king is captured",
+      "steps": [
+        "after F015 is complete, check the game checking logic when player is checked",
+        "when one side's king is captured, end the game and announce the winner"
+      ],
+      "priority": "medium",
+      "passes": true,
+      "notes": "Implemented king capture detection in both frontend and backend. Frontend useGameState.ts now checks if whiteKingExists or blackKingExists after each move. If a king is missing, sets isCheckmate=true and winner to the opposite color. Backend engine.go updateGameState function now checks king capture before check/checkmate detection with early return. Both treat missing both kings as stalemate. Frontend and backend both build successfully."
     }
   ],
   "schema_version": "1.0"
