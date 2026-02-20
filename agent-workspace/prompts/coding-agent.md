@@ -14,14 +14,14 @@ At the start of EVERY session, follow these steps:
 
 1. **Run `pwd`** to confirm your working directory
 2. **Read `claude-progress.txt`** to understand what was recently worked on
-3. **Read `features.json`** to see what features remain to be implemented
+3. **Read `agent-workspace/features.json`** to see what features remain to be implemented
 4. **Check git logs** with `git log --oneline -20` to see recent commits
 5. **Run `init.sh`** to start the development server
 6. **Verify basic functionality** is still working before starting new work
 
 ## Work Protocol
 
-1. **Choose ONE feature** from `features.json` that is not yet passing
+1. **Choose ONE feature** from `agent-workspace/features.json` that is not yet passing
 2. **Implement the feature** with clean, well-documented code
 3. **Test the feature end-to-end** as a human user would
 4. **Only mark `passes: true`** after careful verification

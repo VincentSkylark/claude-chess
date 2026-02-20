@@ -231,6 +231,12 @@ func (e *LocalEngine) GetBestMove(board [][]Piece, turn string, depth int) strin
 	// Get all legal moves for current player
 	moves := e.getAllLegalMoves(board, turn)
 
+	// Debug: print what turn and how many moves
+	fmt.Printf("GetBestMove: turn=%s, numMoves=%d\n", turn, len(moves))
+	if len(moves) > 0 {
+		fmt.Printf("First few moves: %v\n", moves[:min(5, len(moves))])
+	}
+
 	for _, move := range moves {
 		// Make the move
 		newBoard := e.makeMove(board, move)
@@ -428,14 +434,14 @@ func (e *LocalEngine) getLegalMoves(board [][]Piece, row, col int, turn string) 
 
 func (e *LocalEngine) getPawnMoves(board [][]Piece, row, col int, turn string) []string {
 	moves := []string{}
-	// In our board: row 0 = rank 1 (white back rank), row 7 = rank 8 (black back rank)
-	// White pawns on row 1 (rank 2) move toward row 7 (rank 8) - positive direction
-	// Black pawns on row 6 (rank 7) move toward row 0 (rank 1) - negative direction
-	direction := 1
-	startRow := 1
+	// Board: row 0 = rank 8 (black back rank), row 7 = rank 1 (white back rank)
+	// White pawns on row 6 (rank 2) move toward row 0 (rank 8) - negative direction
+	// Black pawns on row 1 (rank 7) move toward row 7 (rank 1) - positive direction
+	direction := -1
+	startRow := 6
 	if turn == "black" {
-		direction = -1
-		startRow = 6
+		direction = 1
+		startRow = 1
 	}
 
 	// Forward move
@@ -547,10 +553,12 @@ func (e *LocalEngine) getKingMoves(board [][]Piece, row, col int, turn string) [
 func (e *LocalEngine) makeMove(board [][]Piece, move string) [][]Piece {
 	newBoard := copyBoard(board)
 
+	// Board: row 0 = rank 8, row 7 = rank 1
+	// UCI: a1 = row 7, a8 = row 0
 	fromCol := int(move[0] - 'a')
-	fromRow := int(move[1] - '1')
+	fromRow := int('8' - move[1])
 	toCol := int(move[2] - 'a')
-	toRow := int(move[3] - '1')
+	toRow := int('8' - move[3])
 
 	newBoard[toRow][toCol] = newBoard[fromRow][fromCol]
 	newBoard[fromRow][fromCol] = Piece{}
@@ -585,7 +593,7 @@ func (e *LocalEngine) isInCheck(board [][]Piece, turn string) bool {
 	opponentMoves := e.getAllLegalMoves(board, opponent)
 	for _, move := range opponentMoves {
 		toCol := int(move[2] - 'a')
-		toRow := int(move[3] - '1')
+		toRow := int('8' - move[3])
 		if toRow == kingRow && toCol == kingCol {
 			return true
 		}
@@ -595,8 +603,10 @@ func (e *LocalEngine) isInCheck(board [][]Piece, turn string) bool {
 }
 
 func (e *LocalEngine) toUCI(fromRow, fromCol, toRow, toCol int) string {
-	from := string(rune('a'+fromCol)) + string(rune('1'+fromRow))
-	to := string(rune('a'+toCol)) + string(rune('1'+toRow))
+	// Board: row 0 = rank 8, row 7 = rank 1
+	// UCI: a1 = row 7, a8 = row 0
+	from := string(rune('a'+fromCol)) + string(rune('8'-fromRow))
+	to := string(rune('a'+toCol)) + string(rune('8'-toRow))
 	return from + to
 }
 
@@ -616,7 +626,9 @@ func copyBoard(board [][]Piece) [][]Piece {
 func boardToFEN(board [][]Piece, turn string) string {
 	var fen strings.Builder
 
-	for row := 7; row >= 0; row-- {
+	// Board: row 0 = rank 8, row 7 = rank 1
+	// FEN starts from rank 8 (row 0) to rank 1 (row 7)
+	for row := 0; row < 8; row++ {
 		empty := 0
 		for col := 0; col < 8; col++ {
 			piece := board[row][col]
@@ -633,7 +645,7 @@ func boardToFEN(board [][]Piece, turn string) string {
 		if empty > 0 {
 			fen.WriteString(fmt.Sprintf("%d", empty))
 		}
-		if row > 0 {
+		if row < 7 {
 			fen.WriteString("/")
 		}
 	}
